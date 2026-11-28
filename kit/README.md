@@ -6,3 +6,13 @@ with FluidSynth 2.4.6 (`tools/fluid_render.cjs`, js-synthesizer) from BMY's bund
 
 GeneralUser GS License v2.0: free to use, including in software projects, with credit; do not sell the bank itself
 or claim it as your own work.
+
+## Real kits (101–103, test candidates for BMY v1)
+
+Rendered from free SFZ multi-mic kits with `tools/render_sfz_kits.py` (mics summed to mono, one hit per BMY velocity
+label, each lane level-matched to Standard 1 at n2). Lanes a kit lacks fall back to Standard 1; one-shot lanes always
+use the GeneralUser percussion.
+
+- `kit/101/` **Big Rusty Drums**: Karoryfer Samples, CC0 1.0 (no credit needed). https://github.com/sfzinstruments/karoryfer.big-rusty-drums
+- `kit/102/` **DRSKit**: DrumGizmo team, CC BY 4.0 (credit needed). https://github.com/sfzinstruments/DrumGizmo.DRSKit
+- `kit/103/` **MuldjordKit**: Lars Muldjord / DrumGizmo, CC BY 4.0 (credit needed). https://github.com/sfzinstruments/DrumGizmo.MuldjordKit
