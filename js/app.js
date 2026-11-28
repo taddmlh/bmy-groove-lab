@@ -1,17 +1,17 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129a';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129a';
-import { detectGrid, barTimes } from './beats.js?b=20261129a';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129a';
-import { buildBank, bankFileName } from './bank.js?b=20261129a';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129a';
-import { oafHits, loadOaf } from './oaf.js?b=20261129a';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129a';
-import { denoise } from './denoise.js?b=20261129a';
-import { playability } from './playable.js?b=20261129a';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129a';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129a';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129a';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129b';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129b';
+import { detectGrid, barTimes } from './beats.js?b=20261129b';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129b';
+import { buildBank, bankFileName } from './bank.js?b=20261129b';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129b';
+import { oafHits, loadOaf } from './oaf.js?b=20261129b';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129b';
+import { denoise } from './denoise.js?b=20261129b';
+import { playability } from './playable.js?b=20261129b';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129b';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129b';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129b';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1172,6 +1172,24 @@ function syncPlayback(live) {
   }
   startPlay(outside ? a : posNow);
 }
+/** Re-render only the pattern (e.g. a new preview kit) and swap it in at the current position: the song and stem keep playing. */
+function refreshPatternAudio() {
+  if (!playing) return;
+  const ctx = audioCtx(), a = loopA, b = loopB;
+  const items = patternItems(a, b);
+  const t = ctx.currentTime + 0.03;
+  let pos = posNow + (t - lastCtxT);
+  if (S.loop && pos >= b) pos = a + ((pos - b) % (b - a));
+  if (!S.loop && pos >= b) return;
+  const old = nodes.pattern;
+  if (old) { try { old.stop(t); } catch (e) {} setTimeout(() => { try { old.disconnect(); } catch (e) {} }, 300); delete nodes.pattern; }
+  if (!items.length) return;
+  if (!gains.pattern) { gains.pattern = ctx.createGain(); gains.pattern.connect(ctx.destination); gains.pattern.gain.value = gainOf('pattern'); }
+  const n = ctx.createBufferSource(); n.buffer = renderRegion(ctx, a, b, items, S.swing); n.connect(gains.pattern);
+  n.loop = S.loop; n.loopStart = 0; n.loopEnd = b - a;
+  if (S.loop) n.start(t, pos - a); else n.start(t, pos - a, Math.max(0, b - pos));
+  nodes.pattern = n; patA = a;
+}
 $('loop').onclick = () => { S.loop = !S.loop; $('loop').classList.toggle('on', S.loop); if (playing) startPlay(posNow); };
 $('gridPlay').onclick = () => $('play').click();
 $('play').onclick = () => { if (!playing && P.clock && !P.rec) stopClock(); return playing ? stopPlay() : startPlay(); };
@@ -1780,7 +1798,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29a';
+const BUILD = '2026-11-29b';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
@@ -1844,7 +1862,7 @@ async function useKit(p) {
   try {
     const k = await loadKit(audioCtx(), p); log('Preview kit: ' + k.name);
     try { localStorage.setItem('bmyGLKit', String(p)); } catch (e) {}
-    if (playing) syncPlayback(true);
+    if (playing) refreshPatternAudio();                   // heard straight away, no stop/start
   } catch (e) { log('Preview kit failed: ' + e.message); status('Could not load that kit: ' + e.message); $('kitSel').value = String(kitPick); }
   finally { $('kitSel').disabled = false; }
   kitPick = +$('kitSel').value;
