@@ -139,7 +139,8 @@ export function echoes(hits) {
  */
 export function hiddenPercussion(bars, hits, spec, opt = {}) {
   const fps = spec.fps || 100, NB = spec.nb, lo = opt.lo ?? 400, hi = opt.hi ?? 5000;
-  const bandIdx = [...Array(NB).keys()].filter(k => spec.freq[k] >= lo && spec.freq[k] < hi);
+  const bandsFor = m => [...Array(NB).keys()].filter(k => spec.freq[k] >= (m === 'handDrum' ? 150 : lo) && spec.freq[k] < hi);   // a conga's tone is low
+  let bandIdx = bandsFor('');
   const frameOf = t => Math.round(t * fps) - spec.f0;
   const rise = t => {                                      // per band: peak just after t minus the level just before
     const f = frameOf(t); if (f < 8 || f + 4 >= spec.frames) return null;
@@ -155,6 +156,7 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
   const PITCHED = new Set(opt.models || ['wood', 'bell', 'handDrum']);
   const add = [], notes = [];
   for (const model of PITCHED) {
+    bandIdx = bandsFor(model);
     const own = hits.filter(h => h.model === model && !h.inferred && (h.p ?? 1) >= 0.6);
     if (own.length < 2) continue;
     const others = hits.filter(h => h.model !== model && !hits.some(o => o.model === model && Math.abs(o.time - h.time) < 0.04));
@@ -166,8 +168,12 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     const ref = bandIdx.filter(k => !sig.includes(k) && sig.some(s => Math.abs(s - k) <= 4) && !sig.some(s => Math.abs(s - k) < 1));
     const score = r => sig.reduce((s, k) => s + r[k], 0) / sig.length - ref.reduce((s, k) => s + r[k], 0) / ref.length;
     const pos = R.map(score), neg = O.map(score);
-    const thrOf = ns => Math.max(q(ns, 0.9) + 0.02, (median(pos) + q(ns, 0.9)) / 2);
+    // the other drums' typical score: median + 3 MAD, not a high quantile, because some of those "other" hits hide
+    // this very instrument (Follow Me Home: the conga on the kick on beats 2 and 4) and would raise the bar
+    const hiOf = ns => { const m = median(ns), mad = median(ns.map(v => Math.abs(v - m))) || 0.01; return Math.min(q(ns, 0.9), m + 3 * mad); };
+    const thrOf = ns => Math.max(hiOf(ns) + 0.02, (median(pos) + hiOf(ns)) / 2);
     const thr = thrOf(neg);
+    if (opt.debug) console.log(model, 'sig', sig.map(k => Math.round(spec.freq[k])), 'pos', pos.map(v => +v.toFixed(2)), 'neg', neg.map(v => +v.toFixed(2)).sort((a, b) => a - b), 'thr', thr.toFixed(2));
     if (median(pos) <= thr) { notes.push(`${model}: too like the other drums to search for`); continue; }
     // what else sounds there changes the test: under a kick the neighbouring bands rise too (Paradise: the conga on
     // 3e scores lower than a bare hat), so each slot is judged against the other drums' hits of the same kind
@@ -239,17 +245,32 @@ export function instrumentCheck(hits, spec, opt = {}) {
   if (clear.length >= 3) {
     const ref = median(clear.slice(0, Math.max(3, Math.ceil(clear.length / 3))).map(x => x.w));
     if (ref > (opt.minWire ?? 0.15)) {
-      let nc = 0, nk = 0;
+      let nc = 0, nk = 0; const later = [];
       for (const { h, w } of snares) {
         if (w >= (opt.wireShare ?? 0.4) * ref) continue;
         const onKick = hits.some(k => k.cls === 'kick' && Math.abs(k.time - h.time) < 0.03);
-        if (onKick && w < 0.15 * ref) { drop.push(h); nk++; } else { toConga(h); nc++; }
+        if (onKick && w < 0.15 * ref) later.push(h); else { toConga(h); nc++; }
       }
+      // on the kick with no wires at all: a conga when it sounds at the congas' pitch (Follow Me Home beat 3:
+      // conga, kick and hat together), else the kick heard twice
+      const cp = median(relabel.map(h => h.pitch).filter(Boolean));
+      for (const h of later) { const p = lowPeak(h.time); if (cp && p && p > cp / 1.3 && p < cp * 1.3) { toConga(h); nc++; } else { drop.push(h); nk++; } }
       if (nc || nk) notes.push(`${nc} "snare" hit(s) without snare wires heard as conga${nk ? `, ${nk} on the kick dropped` : ''}`);
     }
   }
+  // a tom rings; a conga's tone is gone in a moment. When the song has a conga (3+ found above), a "tom" whose
+  // 150-600 Hz band falls 12 dB or more in 150 ms is the conga too (Follow Me Home 1e / 3e: Matt, 2026-11-29)
+  const MID = bandsIn(150, 600);
+  const midDb = f => { let e = 0; for (const k of MID) e += 10 ** spec.data[f * NB + k] - 1; return 20 * Math.log10(e + 1e-9); };
+  const ringDrop = t => { const f = frameOf(t); if (f < 1 || f + 20 >= spec.frames) return null;
+    let pf = f; for (let j = f; j <= f + 4; j++) if (midDb(j) > midDb(pf)) pf = j;
+    const g = pf + Math.round(0.15 * fps); return g < spec.frames ? midDb(pf) - midDb(g) : null; };
+  const haveCongas = relabel.length >= 3;
   let nt = 0;
-  for (const h of hits) if (h.cls === 'tom' && !h.relabelled) { const p = lowPeak(h.time); if (p && p > (opt.tomMax ?? 600)) { toConga(h); nt++; } }
-  if (nt) notes.push(`${nt} "tom" hit(s) ringing above 600 Hz heard as conga`);
+  for (const h of hits) if (h.cls === 'tom' && !h.relabelled) {
+    const p = lowPeak(h.time), d = ringDrop(h.time);
+    if (p && p > (opt.tomMax ?? 600) || haveCongas && d !== null && d >= (opt.tomRing ?? 12)) { toConga(h); nt++; }
+  }
+  if (nt) notes.push(`${nt} "tom" hit(s) heard as conga (too high, or no tom ring)`);
   return { relabel, drop, notes };
 }
