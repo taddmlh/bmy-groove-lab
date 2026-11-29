@@ -1,0 +1,101 @@
+// Timekeeper line: the "smart transcription" part of the playability pass (Matt, 2026-11-29).
+// A record is one thing; how a drummer plays it live is another. A drummer keeps time with one hand on one surface
+// (hats or ride) at a steady subdivision, even where the record buries it under a crash, a kick or the mix, and the
+// transcribers miss those quiet strokes (Tennessee Whiskey: 12/8 triplet hats). So:
+//  1. Listen to the hat/cymbal band (5-16 kHz flux) at every slot of each candidate subdivision (8ths, 8th triplets,
+//     16ths) and at the points between them. The subdivision with many strokes on its slots and few between them is
+//     the timekeeper's grid.
+//  2. Each slot of the beat (e.g. triplet 2) is part of the line when it sounds in most beats: it is then played in
+//     every beat, including where it was masked, except where the timekeeping hand is on a crash.
+//  3. One hand, one surface: the line is voiced on one timekeeper (closed hat or ride, by majority of what the
+//     transcriber heard on the line). Velocities follow how loud each slot of the beat usually is.
+// Only adds or re-voices timekeeping strokes; never removes anything else.
+
+const SUBDIV = [{ n: 2, name: '8ths' }, { n: 3, name: '8th triplets' }, { n: 4, name: '16ths' }];
+const KEEP = { hhClosed: 'closedHat', hhOpen: 'openHat', ride: 'ride' };       // timekeeper voices (BMY model names)
+const voiceOf = h => (h.model && KEEP[h.model] ? h.model : h.cls === 'hihat' ? 'hhClosed' : null);
+const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+
+/**
+ * bars: [{ start, end, step }] (step = a 16th), hits: lane-assigned hits, flux: { f0, frames, data, c, fps }
+ *   (data[f * 5 + c] = hat-band flux). opt.voice: 'hhClosed' | 'ride' to choose the surface (default: majority).
+ *   -> { add: [hit], drop: [hit], revoiced, grid, voice, slots, note } or null. Re-voicing edits the hits in place.
+ */
+export function timekeeperLine(bars, hits, flux, opt = {}) {
+  if (!bars.length || !flux) return null;
+  const fps = flux.fps || 100;
+  const val = t => {                                         // strongest flux within +-tol of t
+    const f = Math.round(t * fps) - flux.f0, w = opt.win ?? 3;
+    let m = 0; for (let k = f - w; k <= f + w; k++) if (k > 0 && k < flux.frames) m = Math.max(m, flux.data[k * 5 + flux.c]);
+    return m;
+  };
+  const beats = [];                                          // [start, length] of every beat in the region
+  for (const b of bars) for (let q = 0; q < 4; q++) beats.push([b.start + q * 4 * b.step, 4 * b.step]);
+  if (beats.length < 4) return null;
+
+  // 1. which subdivision: strokes on its slots, not between them
+  let best = null;
+  for (const sd of SUBDIV) {
+    const on = [], off = [];
+    for (const [t0, len] of beats) for (let k = 0; k < sd.n; k++) {
+      on.push(val(t0 + k * len / sd.n)); off.push(val(t0 + (k + 0.5) * len / sd.n));
+    }
+    const floor = Math.max(median(off), 1e-6), thr = floor * (opt.ratio ?? 1.6);
+    const onShare = on.filter(v => v > thr).length / on.length, offShare = off.filter(v => v > thr).length / off.length;
+    const score = onShare - offShare;
+    if (!best || score > best.score + 0.05) best = { ...sd, score, onShare, offShare, floor, thr };
+  }
+  if (!best || best.onShare < 0.55 || best.score < 0.4 || best.n === 2 && best.onShare < 0.8) return null;
+
+  // 2. per slot of the beat: heard in most beats?  loud strokes elsewhere can mask a slot
+  const n = best.n, tol = Math.min(0.035, beats[0][1] / n * 0.3);
+  const masks = hits.filter(h => ['kick', 'snare', 'cymbal', 'tom'].includes(h.cls) && !(h.model && KEEP[h.model]));
+  const slots = [];
+  for (let k = 0; k < n; k++) {
+    const ev = beats.map(([t0, len]) => { const t = t0 + k * len / n; return { t, v: val(t), masked: masks.some(m => Math.abs(m.time - t) < tol * 1.5) }; });
+    const clear = ev.filter(e => !e.masked);
+    const heard = clear.filter(e => e.v > best.thr).length, share = clear.length ? heard / clear.length : 0;
+    slots.push({ k, share, mostlyMasked: clear.length < 0.3 * ev.length, on: share >= (opt.share ?? 0.6) && heard >= 2,
+                 level: median(clear.filter(e => e.v > best.thr).map(e => e.v)), ev });
+  }
+  // a slot buried in almost every beat (the beat itself, under kick and snare) is still played when the rest of the
+  // subdivision is: a steady line includes it
+  for (const s of slots) if (s.mostlyMasked && !s.on && slots.every(o => o === s || o.on || o.mostlyMasked) && slots.some(o => o.on)) {
+    s.on = true; s.level = median(slots.filter(o => o.on && o.level).map(o => o.level));
+  }
+  const line = slots.filter(s => s.on);
+  if (line.length < 2) return null;                         // one stroke per beat is a pulse, not a line
+
+  // 3. one surface: what the transcriber heard on the line's slots
+  const near = t => hits.filter(h => voiceOf(h) && Math.abs(h.time - t) < tol);
+  const votes = {};
+  for (const s of line) for (const e of s.ev) for (const h of near(e.t)) votes[voiceOf(h)] = (votes[voiceOf(h)] || 0) + 1;
+  const voice = opt.voice || Object.entries(votes).filter(([v]) => v !== 'hhOpen').sort((a, b) => b[1] - a[1])[0]?.[0] || 'hhClosed';
+  const lane = KEEP[voice], cls = voice === 'ride' ? 'cymbal' : 'hihat';
+  const top = Math.max(...line.map(s => s.level), 1e-6);
+  const velOf = lv => (lv > 0.75 * top ? 'n2' : lv > 0.45 * top ? 'n1' : 'sf');
+
+  const add = []; let revoiced = 0, filled = 0, heardN = 0;
+  for (const s of line) for (const e of s.ev) {
+    const crash = hits.some(h => h.model === 'crash' || h.lane === 'crash' ? Math.abs(h.time - e.t) < tol : false);
+    const have = near(e.t);
+    if (have.length) {                                       // already transcribed: same surface as the line
+      for (const h of have) if (h.model !== 'hhOpen' && voiceOf(h) !== voice) { h.model = voice; h.cls = cls; h.lane = lane; revoiced++; }
+      heardN++; continue;
+    }
+    if (crash) continue;                                     // the timekeeping hand is on the crash
+    if (e.v > best.thr) heardN++; else filled++;
+    add.push({ time: e.t, cls, model: voice, lane, vel: e.v > best.thr ? velOf(e.v) : velOf(s.level), conf: 0, inferred: true,
+               levelDb: 20 * Math.log10(Math.max(1e-6, e.v / top)) - 6 });
+  }
+  // the hand is on the line: a quiet timekeeper stroke between the line's slots is bleed or a ringing tail
+  const lineT = line.flatMap(s => s.ev.map(e => e.t));
+  const lineLv = hits.filter(h => voiceOf(h) && h.levelDb !== undefined && lineT.some(t => Math.abs(h.time - t) < tol)).map(h => h.levelDb);
+  const quiet = lineLv.length ? Math.min(...lineLv) : null;
+  const drop = quiet === null ? [] : hits.filter(h => voiceOf(h) && h.model !== 'hhOpen' && h.levelDb !== undefined && h.levelDb < quiet
+    && !lineT.some(t => Math.abs(h.time - t) < tol));
+  const names = n === 3 ? ['beat', 'trip 2', 'trip 3'] : n === 4 ? ['beat', 'e', '&', 'a'] : ['beat', '&'];
+  const note = `Timekeeper: ${best.name} on ${lane} (${line.map(s => names[s.k]).join(' + ')} of each beat); `
+    + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${drop.length} quiet off-line one(s) dropped`;
+  return { add, drop, revoiced, grid: best.name, voice: lane, slots: slots.map(s => ({ k: s.k, share: +s.share.toFixed(2), on: s.on })), note };
+}

@@ -1,17 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129b';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129b';
-import { detectGrid, barTimes } from './beats.js?b=20261129b';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129b';
-import { buildBank, bankFileName } from './bank.js?b=20261129b';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129b';
-import { oafHits, loadOaf } from './oaf.js?b=20261129b';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129b';
-import { denoise } from './denoise.js?b=20261129b';
-import { playability } from './playable.js?b=20261129b';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129b';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129b';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129b';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129c';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129c';
+import { detectGrid, barTimes } from './beats.js?b=20261129c';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129c';
+import { buildBank, bankFileName } from './bank.js?b=20261129c';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129c';
+import { oafHits, loadOaf } from './oaf.js?b=20261129c';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129c';
+import { denoise } from './denoise.js?b=20261129c';
+import { playability } from './playable.js?b=20261129c';
+import { timekeeperLine } from './timekeeper.js?b=20261129c';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129c';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129c';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129c';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -950,8 +951,10 @@ async function transcribeRegion(o, a, b) {
   log(`Hits in ${a.toFixed(1)}–${b.toFixed(1)} s: ${countBy(hits)}`);
 }
 const playOn = () => localStorage.getItem('bmyGLPlay') !== '0';     // default on
+try { $('tkSel').value = localStorage.getItem('bmyGLTk') || 'auto'; } catch (e) {}
+$('tkSel').onchange = () => { localStorage.setItem('bmyGLTk', $('tkSel').value); buildPatterns(false); renderGrid(); status('Timekeeper: ' + $('tkSel').selectedOptions[0].textContent + '.'); };
 $('playSel').checked = playOn();
-$('playSel').onchange = () => { localStorage.setItem('bmyGLPlay', $('playSel').checked ? '1' : '0'); status('Playability ' + ($('playSel').checked ? 'on' : 'off') + ': Re-transcribe to apply.'); };
+$('playSel').onchange = () => { localStorage.setItem('bmyGLPlay', $('playSel').checked ? '1' : '0'); status('Smart transcription ' + ($('playSel').checked ? 'on' : 'off') + ': Re-transcribe to apply.'); };
 const countBy = hs => Object.entries(hs.reduce((m, h) => ((m[h.cls] = (m[h.cls] || 0) + 1), m), {})).map(([k, v]) => `${k} ${v}`).join(', ');
 
 /** (Re)build patterns for marked bars that have drums. force: also rebuild edited ones. */
@@ -964,7 +967,20 @@ function buildPatterns(force) {
     log('Percussion on the one-shot lanes: ' + Object.entries(S.oneShots).map(([l, x]) => `${l.slice(-1)} = ${x.name} (GM ${x.gm}, ${x.count} hits)`).join(', '));
   S.swing = detectSwing(S.hits, bars);
   const extra = doubleStrokes(bars);   // quiet second strokes of doubles
-  const all = S.hits.concat(extra).sort((x, y) => x.time - y.time);
+  let all = S.hits.map(h => ({ ...h })).concat(extra);   // copies: the timekeeper re-voices hits for this build only
+  // smart transcription: the timekeeper line a drummer would play (one per transcribed region)
+  if (playOn()) for (const fr of S.flux || []) {
+    const inR = bars.filter(x => x.start >= fr.a - 0.05 && x.end <= fr.b + x.step * 2);
+    if (!inR.length) continue;
+    const pick = localStorage.getItem('bmyGLTk') || 'auto';
+    const r = timekeeperLine(inR, all, { f0: fr.f0, frames: fr.frames, data: fr.data, c: CLASSES.indexOf('hihat'), fps: FPS },
+                             { voice: pick === 'auto' ? undefined : pick });
+    if (!r) continue;
+    const gone = new Set(r.drop);
+    all = all.filter(h => !gone.has(h)).concat(r.add);
+    log(`${r.note} (${fr.a.toFixed(1)}–${fr.b.toFixed(1)} s)`);
+  }
+  all.sort((x, y) => x.time - y.time);
   for (const b of bars) {
     const old = S.patterns.get(b.i);
     if (old && old.edited && !force) continue;
@@ -1798,7 +1814,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29b';
+const BUILD = '2026-11-29c';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
