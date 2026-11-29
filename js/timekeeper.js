@@ -75,9 +75,20 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
   const top = Math.max(...line.map(s => s.level), 1e-6);
   const velOf = lv => (lv > 0.75 * top ? 'n2' : lv > 0.45 * top ? 'n1' : 'sf');
 
-  const add = []; let revoiced = 0, filled = 0, heardN = 0;
+  // a "crash" on the line that dies away like a hat (hat band down 7 dB or more within 200 ms) is a loud line
+  // stroke, not a crash (Tennessee Whiskey: the triplet-3 accents with the kick fall 25-30 dB in 200 ms; a crash rings)
+  const hatDb = t => { const f = Math.round(t * fps) - flux.f0; return flux.hatDb && f >= 0 && f < flux.frames ? flux.hatDb[f] : null; };
+  const rings = h => {
+    if (!flux.hatDb) return true;
+    let p = -Infinity, pt = h.time; for (let d = -0.02; d <= 0.04; d += 0.01) { const v = hatDb(h.time + d); if (v !== null && v > p) { p = v; pt = h.time + d; } }
+    const later = hatDb(pt + 0.2); return later === null || p - later < (opt.crashDrop ?? 7);
+  };
+  const add = []; let revoiced = 0, filled = 0, heardN = 0, unCrashed = 0;
   for (const s of line) for (const e of s.ev) {
-    const crash = hits.some(h => h.model === 'crash' || h.lane === 'crash' ? Math.abs(h.time - e.t) < tol : false);
+    let crash = false;
+    for (const h of hits) if ((h.model === 'crash' || h.lane === 'crash') && Math.abs(h.time - e.t) < tol) {
+      if (rings(h)) crash = true; else { h.model = voice; h.cls = cls; h.lane = lane; h.vel = velOf(s.level); unCrashed++; }
+    }
     const have = near(e.t);
     if (have.length) {                                       // already transcribed: same surface as the line
       for (const h of have) if (h.model !== 'hhOpen' && voiceOf(h) !== voice) { h.model = voice; h.cls = cls; h.lane = lane; revoiced++; }
@@ -96,6 +107,22 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
     && !lineT.some(t => Math.abs(h.time - t) < tol));
   const names = n === 3 ? ['beat', 'trip 2', 'trip 3'] : n === 4 ? ['beat', 'e', '&', 'a'] : ['beat', '&'];
   const note = `Timekeeper: ${best.name} on ${lane} (${line.map(s => names[s.k]).join(' + ')} of each beat); `
-    + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${drop.length} quiet off-line one(s) dropped`;
-  return { add, drop, revoiced, grid: best.name, voice: lane, slots: slots.map(s => ({ k: s.k, share: +s.share.toFixed(2), on: s.on })), note };
+    + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${unCrashed} short "crash" stroke(s) put on the line, ${drop.length} quiet off-line one(s) dropped`;
+  return { add, drop, revoiced, unCrashed, grid: best.name, voice: lane, slots: slots.map(s => ({ k: s.k, share: +s.share.toFixed(2), on: s.on })), note };
+}
+
+/** The same drum again 15-60 ms AFTER a stronger hit is the transcriber hearing one stroke twice (a flam's grace note
+ *  comes before the main stroke, and quieter). -> the hits to drop. */
+export function echoes(hits) {
+  const out = [];
+  const byDrum = {};
+  for (const h of hits) (byDrum[h.model || h.cls] = byDrum[h.model || h.cls] || []).push(h);
+  for (const hs of Object.values(byDrum)) {
+    hs.sort((a, b) => a.time - b.time);
+    for (let i = 1; i < hs.length; i++) {
+      const a = hs[i - 1], b = hs[i], dt = b.time - a.time;
+      if (dt >= 0.015 && dt <= 0.06 && (b.p ?? b.conf ?? 0) <= (a.p ?? a.conf ?? 0) && !out.includes(a)) out.push(b);
+    }
+  }
+  return out;
 }
