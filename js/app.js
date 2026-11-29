@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129g';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129g';
-import { detectGrid, barTimes } from './beats.js?b=20261129g';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129g';
-import { buildBank, bankFileName } from './bank.js?b=20261129g';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129g';
-import { oafHits, loadOaf } from './oaf.js?b=20261129g';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129g';
-import { denoise } from './denoise.js?b=20261129g';
-import { playability } from './playable.js?b=20261129g';
-import { timekeeperLine, echoes, hiddenPercussion } from './timekeeper.js?b=20261129g';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129g';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129g';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129g';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129h';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129h';
+import { detectGrid, barTimes } from './beats.js?b=20261129h';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129h';
+import { buildBank, bankFileName } from './bank.js?b=20261129h';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129h';
+import { oafHits, loadOaf } from './oaf.js?b=20261129h';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129h';
+import { denoise } from './denoise.js?b=20261129h';
+import { playability } from './playable.js?b=20261129h';
+import { timekeeperLine, echoes, hiddenPercussion } from './timekeeper.js?b=20261129h';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129h';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129h';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129h';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -392,7 +392,11 @@ $('markSel').onclick = () => {
   S.marks.sort((x, y) => x - y); afterMarksChanged();
 };
 $('clearMarks').onclick = () => { S.marks = []; S.tab = null; afterMarksChanged(); };
-const covered = i => { const b = S.bars[i]; return !!b && S.extracted.some(([a, e]) => a <= Math.max(0, b.start - 0.3) && e >= Math.min(S.dur, b.end + 0.3)); };
+// a bar counts as done when its drums were extracted with a whole bar either side (phone: 0.3 s), so stems made
+// before 2026-11-29g (1 s either side) are offered for extraction again with the context smart transcription uses
+const isLean = () => /iPhone|iPod/.test(navigator.userAgent) || matchMedia('(max-width:700px), (max-height:500px)').matches || /[?&]lean\b/.test(location.search);
+const covered = i => { const b = S.bars[i]; if (!b) return false; const pad = isLean() ? 0.3 : barSec();
+  return S.extracted.some(([a, e]) => a <= Math.max(0, b.start - pad) + 0.01 && e >= Math.min(S.dur, b.end + pad) - 0.01); };
 function updateButtons() {
   const need = S.marks.filter(i => !covered(i)).length;
   $('extract').disabled = !S.mixBuf || !S.marks.length || busy;
@@ -1843,7 +1847,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29g';
+const BUILD = '2026-11-29h';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
