@@ -126,3 +126,58 @@ export function echoes(hits) {
   }
   return out;
 }
+
+/**
+ * Pitched percussion hidden under other drums (Sade "Paradise": the woodblock under the kick, which the transcriber
+ * misses; Matt marked them by ear, 2026-11-29). A woodblock, cowbell or clave has a fixed set of partials. Learn them
+ * from the confident hits of that instrument in the region (the bands it raises more than the other drums do), then
+ * check every 16th and 8th-triplet slot: where those bands jump above their neighbours as they do on the real hits,
+ * and the other drums' hits don't, the instrument is there too.
+ * spec: { data (log bands, frame-major), nb (bands), freq (band centre Hz), f0, frames, fps }.  -> { add: [hit], notes }
+ */
+export function hiddenPercussion(bars, hits, spec, opt = {}) {
+  const fps = spec.fps || 100, NB = spec.nb, lo = opt.lo ?? 400, hi = opt.hi ?? 5000;
+  const bandIdx = [...Array(NB).keys()].filter(k => spec.freq[k] >= lo && spec.freq[k] < hi);
+  const frameOf = t => Math.round(t * fps) - spec.f0;
+  const rise = t => {                                      // per band: peak just after t minus the level just before
+    const f = frameOf(t); if (f < 8 || f + 4 >= spec.frames) return null;
+    const out = new Float32Array(NB);
+    for (const k of bandIdx) {
+      let pk = -Infinity; for (let j = f - 1; j <= f + 3; j++) pk = Math.max(pk, spec.data[j * NB + k]);
+      const pre = []; for (let j = Math.max(0, f - 25); j <= f - 6; j++) pre.push(spec.data[j * NB + k]);
+      out[k] = pk - median(pre);
+    }
+    return out;
+  };
+  const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
+  const PITCHED = new Set(opt.models || ['wood', 'bell', 'handDrum']);
+  const add = [], notes = [];
+  for (const model of PITCHED) {
+    const own = hits.filter(h => h.model === model && !h.inferred && (h.p ?? 1) >= 0.6);
+    if (own.length < 2) continue;
+    const others = hits.filter(h => h.model !== model && !hits.some(o => o.model === model && Math.abs(o.time - h.time) < 0.04));
+    const R = own.map(h => rise(h.time)).filter(Boolean), O = others.map(h => rise(h.time)).filter(Boolean);
+    if (R.length < 2 || O.length < 3) continue;
+    const mean = (rows, k) => rows.reduce((s, r) => s + r[k], 0) / rows.length;
+    const diff = bandIdx.map(k => [k, mean(R, k) - mean(O, k)]).sort((a, b) => b[1] - a[1]);
+    const sig = diff.slice(0, 4).map(d => d[0]);
+    const ref = bandIdx.filter(k => !sig.includes(k) && sig.some(s => Math.abs(s - k) <= 4) && !sig.some(s => Math.abs(s - k) < 1));
+    const score = r => sig.reduce((s, k) => s + r[k], 0) / sig.length - ref.reduce((s, k) => s + r[k], 0) / ref.length;
+    const pos = R.map(score), neg = O.map(score);
+    const thr = Math.max(q(neg, 0.9) + 0.02, (median(pos) + q(neg, 0.9)) / 2);
+    if (median(pos) <= thr) { notes.push(`${model}: too like the other drums to search for`); continue; }
+    const tmpl = own.reduce((a, b) => ((b.p ?? 0) > (a.p ?? 0) ? b : a));
+    let n = 0;
+    for (const b of bars) for (const step of opt.triplet ? [...Array(12).keys()].map(s => s * 4 / 3) : [...Array(16).keys()]) {
+      const t = b.start + step * b.step;
+      if (t >= b.end - b.step / 4) continue;
+      if (hits.concat(add).some(h => h.model === model && Math.abs(h.time - t) < Math.min(0.04, b.step * 0.4))) continue;
+      let best = null;                                       // the stroke can sit a little off the grid
+      for (let d = -0.02; d <= 0.02; d += 0.01) { const r = rise(t + d); if (r) { const s = score(r); if (!best || s > best.s) best = { s, t: t + d }; } }
+      if (opt.debug) console.log(model, t.toFixed(3), best && best.s.toFixed(3), 'thr', thr.toFixed(3));
+      if (best && best.s > thr) { add.push({ ...tmpl, time: best.t, p: 0, conf: 0, inferred: true, weak: false }); n++; }
+    }
+    if (n) notes.push(`${model}: ${n} hidden stroke(s) found (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
+  }
+  return { add, notes };
+}

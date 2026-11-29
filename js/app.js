@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129d';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129d';
-import { detectGrid, barTimes } from './beats.js?b=20261129d';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129d';
-import { buildBank, bankFileName } from './bank.js?b=20261129d';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129d';
-import { oafHits, loadOaf } from './oaf.js?b=20261129d';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129d';
-import { denoise } from './denoise.js?b=20261129d';
-import { playability } from './playable.js?b=20261129d';
-import { timekeeperLine, echoes } from './timekeeper.js?b=20261129d';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129d';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129d';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129d';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129e';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129e';
+import { detectGrid, barTimes } from './beats.js?b=20261129e';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129e';
+import { buildBank, bankFileName } from './bank.js?b=20261129e';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129e';
+import { oafHits, loadOaf } from './oaf.js?b=20261129e';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129e';
+import { denoise } from './denoise.js?b=20261129e';
+import { playability } from './playable.js?b=20261129e';
+import { timekeeperLine, echoes, hiddenPercussion } from './timekeeper.js?b=20261129e';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129e';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129e';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129e';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -498,7 +498,7 @@ async function openSong({ key, name, bytes, type, buf }) {
 // ---------------------------------------------------------------- song memory
 function snapshot() {
   return {
-    v: 1, grid: { ...S.grid }, locked: !!S.locked, marks: [...S.marks], tab: S.tab, swing: { ...S.swing }, oneShots: S.oneShots || {},
+    v: 1, grid: { ...S.grid }, locked: !!S.locked, marks: [...S.marks], tab: S.tab, swing: { ...S.swing }, oneShots: S.oneShots || {}, shotUser: S.shotUser || {},
     sel: S.sel && { ...S.sel }, view: { ...S.view }, mixer: S.mixer, bankName: $('bankName').value,
     extracted: S.extracted.map(r => [...r]),
     hits: S.hits.map(h => ({ time: h.time, cls: h.cls, strength: h.strength, levelDb: h.levelDb, decay: h.decay, pitch: h.pitch, ...(h.fixedLane ? { lane: h.lane, fixedLane: true } : {}) })),
@@ -511,7 +511,7 @@ async function restoreState(st) {
   S.grid = { ...st.grid }; rebuildBars();
   S.locked = !!st.locked; S.marks = (st.marks || []).filter(i => i < S.bars.length);
   S.swing = st.swing || { type: 'Off', depth: 0 };
-  S.oneShots = st.oneShots || {}; setOneShotSounds(S.oneShots);
+  S.oneShots = st.oneShots || {}; S.shotUser = st.shotUser || {}; setOneShotSounds(S.oneShots);
   S.perf = st.perf || null;
   if (S.perf) {   // keep the recorded loop as a base layer so new overdubs add to it
     const sr = S.mixBuf.sampleRate, a0 = Math.round(0.5 * sr), n = Math.round(240 / S.perf.bpm * S.perf.bars * sr);
@@ -949,10 +949,12 @@ async function transcribeRegion(o, a, b) {
   // hat-band level per frame (dB, for the timekeeper's crash-or-hat test)
   const hatDb = new Float32Array(spec.frames), hb = FLUX_BANDS.hihat;
   for (let f = 0; f < spec.frames; f++) { let e = 0; for (const k of hb) e += 10 ** spec.data[f * NBANDS + k] - 1; hatDb[f] = 20 * Math.log10(e + 1e-9); }
-  S.flux = (S.flux || []).filter(r => r.a !== a).concat([{ a, b, f0: Math.round(s0 / SR * FPS), frames: spec.frames, data: flux, hatDb }]);
+  S.flux = (S.flux || []).filter(r => r.a !== a).concat([{ a, b, f0: Math.round(s0 / SR * FPS), frames: spec.frames, data: flux, hatDb, spec: spec.data }]);
   S.hits = S.hits.filter(h => h.time < a || h.time >= b).concat(hits).sort((x, y) => x.time - y.time);
   log(`Hits in ${a.toFixed(1)}–${b.toFixed(1)} s: ${countBy(hits)}`);
 }
+// one-shot sounds the preview kit has (kit/gm<note>.wav), for the lane's sound menu
+const SHOT_SOUNDS = [[82, 'Shaker'], [54, 'Tambourine'], [56, 'Cowbell'], [63, 'Conga hi'], [64, 'Conga lo'], [60, 'Bongo hi'], [61, 'Bongo lo'], [76, 'Woodblock hi'], [77, 'Woodblock lo']];
 const playOn = () => localStorage.getItem('bmyGLPlay') !== '0';     // default on
 try { $('tkSel').value = localStorage.getItem('bmyGLTk') || 'auto'; } catch (e) {}
 $('tkSel').onchange = () => { localStorage.setItem('bmyGLTk', $('tkSel').value); buildPatterns(false); renderGrid(); status('Timekeeper: ' + $('tkSel').selectedOptions[0].textContent + '.'); };
@@ -965,7 +967,9 @@ function buildPatterns(force) {
   const bars = S.marks.filter(covered).map(i => S.bars[i]);
   if (!bars.length) return;
   assignLanes(S.hits, bars);
-  S.oneShots = percAllocation(S.hits, bars); setOneShotSounds(S.oneShots);
+  S.oneShots = percAllocation(S.hits, bars);
+  for (const [l, x] of Object.entries(S.shotUser || {})) if (S.oneShots[l]) S.oneShots[l] = { ...S.oneShots[l], ...x, user: true };   // the user's choice of sound
+  setOneShotSounds(S.oneShots);
   if (Object.keys(S.oneShots).length)
     log('Percussion on the one-shot lanes: ' + Object.entries(S.oneShots).map(([l, x]) => `${l.slice(-1)} = ${x.name} (GM ${x.gm}, ${x.count} hits)`).join(', '));
   S.swing = detectSwing(S.hits, bars);
@@ -980,10 +984,18 @@ function buildPatterns(force) {
     if (dup.size) { all = all.filter(h => !dup.has(h)); log(`${dup.size} hit(s) heard twice dropped (same drum 15–60 ms after a stronger one)`); }
     const r = timekeeperLine(inR, all, { f0: fr.f0, frames: fr.frames, data: fr.data, hatDb: fr.hatDb, c: CLASSES.indexOf('hihat'), fps: FPS },
                              { voice: pick === 'auto' ? undefined : pick });
-    if (!r) continue;
-    const gone = new Set(r.drop);
-    all = all.filter(h => !gone.has(h)).concat(r.add);
-    log(`${r.note} (${fr.a.toFixed(1)}–${fr.b.toFixed(1)} s)`);
+    if (r) {
+      const gone = new Set(r.drop);
+      all = all.filter(h => !gone.has(h)).concat(r.add);
+      log(`${r.note} (${fr.a.toFixed(1)}–${fr.b.toFixed(1)} s)`);
+    }
+    // percussion hidden under the kick (or another drum): its own partials, learnt from its clear hits
+    if (fr.spec) {
+      const hp = hiddenPercussion(inR, all, { data: fr.spec, nb: NBANDS, freq: BAND_FREQ, f0: fr.f0, frames: fr.frames, fps: FPS },
+                                  { triplet: !!(r && r.grid === '8th triplets') });
+      if (hp.add.length) all = all.concat(hp.add);
+      if (hp.notes.length) log('Hidden percussion: ' + hp.notes.join('; '));
+    }
   }
   all.sort((x, y) => x.time - y.time);
   for (const b of bars) {
@@ -1096,7 +1108,17 @@ function renderGrid() {
     const row = document.createElement('div'); row.className = 'row';
     const color = l.role === 'closedHat' && p.hatUseAlt ? '#d9b326' : l.color;
     const shot = S.oneShots && S.oneShots[l.role];
-    row.innerHTML = `<div class="glyph" title="${l.role === 'closedHat' && p.hatUseAlt ? 'Ride (hat lane)' : shot ? `${l.name}: ${shot.name} (GM ${shot.gm})` : l.name}">${laneGlyph({ ...l, color })}${shot ? `<span class="shotTag">${esc(shot.name)}</span>` : ''}</div>`;
+    row.innerHTML = `<div class="glyph" title="${l.role === 'closedHat' && p.hatUseAlt ? 'Ride (hat lane)' : shot ? `${l.name}: ${shot.name} (GM ${shot.gm})` : l.name}">${laneGlyph({ ...l, color })}${shot ? `<select class="shotTag" aria-label="${esc(l.name)} sound">${SHOT_SOUNDS.map(([gm, n]) => `<option value="${gm}"${gm === shot.gm ? ' selected' : ''}>${esc(n)}</option>`).join('')}${SHOT_SOUNDS.some(x => x[0] === shot.gm) ? '' : `<option value="${shot.gm}" selected>${esc(shot.name)}</option>`}</select>` : ''}</div>`;
+    if (shot) {                                             // tap the sound name to choose another (GM tag + preview sample)
+      const sel = row.querySelector('select.shotTag');
+      sel.onclick = e => e.stopPropagation();
+      sel.onchange = () => {
+        const gm = +sel.value, name = (SHOT_SOUNDS.find(x => x[0] === gm) || [gm, shot.name])[1];
+        S.shotUser = { ...(S.shotUser || {}), [l.role]: { gm, name } };
+        S.oneShots[l.role] = { ...S.oneShots[l.role], gm, name, user: true }; setOneShotSounds(S.oneShots);
+        audition(audioCtx(), l.role, 'n2'); refreshPatternAudio(); scheduleSave(); log(`${l.name}: sound set to ${name} (GM ${gm})`);
+      };
+    }
     row.firstChild.onclick = () => audition(audioCtx(), l.role === 'closedHat' && p.hatUseAlt ? 'ride' : l.role, 'n2');
     const trips = p.cells.filter(c => c.lane === l.role && SPAN[c.ornament] > 1);
     for (let s = 0; s < 16; s++) {
@@ -1819,7 +1841,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29d';
+const BUILD = '2026-11-29e';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
