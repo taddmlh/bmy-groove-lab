@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129h';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129h';
-import { detectGrid, barTimes } from './beats.js?b=20261129h';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129h';
-import { buildBank, bankFileName } from './bank.js?b=20261129h';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129h';
-import { oafHits, loadOaf } from './oaf.js?b=20261129h';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129h';
-import { denoise } from './denoise.js?b=20261129h';
-import { playability } from './playable.js?b=20261129h';
-import { timekeeperLine, echoes, hiddenPercussion } from './timekeeper.js?b=20261129h';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129h';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129h';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129h';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129i';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129i';
+import { detectGrid, barTimes } from './beats.js?b=20261129i';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129i';
+import { buildBank, bankFileName } from './bank.js?b=20261129i';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129i';
+import { oafHits, loadOaf } from './oaf.js?b=20261129i';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129i';
+import { denoise } from './denoise.js?b=20261129i';
+import { playability } from './playable.js?b=20261129i';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261129i';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129i';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129i';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129i';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -940,6 +940,11 @@ async function transcribeRegion(o, a, b) {
       let m = 0; for (let i = i0; i < i1; i++) m = Math.max(m, Math.abs(mono[i])); return m >= FLOOR * 0.891; });
     if (hits.length < before) log(`Level floor: ${before - hits.length} hit(s) more than 32 dB below the peak dropped`); }
   describeHits(hits, spec.data, spec.frames, Math.round(s0 / SR * FPS));
+  if (smart && model === 'bmy') {         // is it really that drum? (congas heard as snare / high tom)
+    const ic = instrumentCheck(hits, { data: spec.data, nb: NBANDS, freq: BAND_FREQ, f0: Math.round(s0 / SR * FPS), frames: spec.frames, fps: FPS });
+    if (ic.drop.length) { const gone = new Set(ic.drop); hits = hits.filter(h => !gone.has(h)); }
+    if (ic.notes.length) log('Instrument check: ' + ic.notes.join('; '));
+  }
   if (smart) {
     const bars = S.bars.filter(x => x.end > a && x.start < b);
     const r = playability(hits, bars);
@@ -1847,7 +1852,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29h';
+const BUILD = '2026-11-29i';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

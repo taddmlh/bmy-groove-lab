@@ -1,5 +1,5 @@
 // Tiny drum synth for auditioning a BMY-style pattern (not a kit: just enough to check timing).
-import { VEL_MIDI } from './transcribe.js?b=20261129h';
+import { VEL_MIDI } from './transcribe.js?b=20261129i';
 const SR = 44100;
 
 const voices = {};

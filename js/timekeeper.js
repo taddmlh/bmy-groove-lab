@@ -49,7 +49,7 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
 
   // 2. per slot of the beat: heard in most beats?  loud strokes elsewhere can mask a slot
   const n = best.n, tol = Math.min(0.035, beats[0][1] / n * 0.3);
-  const masks = hits.filter(h => ['kick', 'snare', 'cymbal', 'tom'].includes(h.cls) && !(h.model && KEEP[h.model]));
+  const masks = hits.filter(h => ['snare', 'cymbal'].includes(h.cls) && !(h.model && KEEP[h.model]));   // loud in the hat band (a kick isn't)
   const slots = [];
   for (let k = 0; k < n; k++) {
     const ev = beats.map(([t0, len]) => { const t = t0 + k * len / n; return { t, v: val(t), masked: masks.some(m => Math.abs(m.time - t) < tol * 1.5) }; });
@@ -206,4 +206,48 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     if (n) notes.push(`${model}: ${n} hidden stroke(s) found${nw ? ` (${nw} weaker ones that repeat bar to bar)` : ''} (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
   }
   return { add, notes };
+}
+
+/**
+ * Is it really that drum? (Dire Straits "Follow Me Home", 2026-11-29: congas heard as snare and high tom.)
+ *  - Snare wires: a real snare rattles 3-10 kHz. The band's rise on the song's own clear snares (the loudest, most
+ *    confident third) is the reference; a "snare" with less than 40 % of it has no wires: a hand drum (conga),
+ *    or, sitting on a kick with almost none, the kick itself heard twice.
+ *  - Toms ring at 80-500 Hz; a "tom" whose strongest low partial is above 600 Hz is a conga slap.
+ * Relabelled hits become handDrum percussion (one-shot lanes, split high/low by pitch).
+ * spec as hiddenPercussion. -> { relabel: [hit], drop: [hit], notes: [] }  (hits are edited in place)
+ */
+export function instrumentCheck(hits, spec, opt = {}) {
+  const fps = spec.fps || 100, NB = spec.nb;
+  const frameOf = t => Math.round(t * fps) - spec.f0;
+  const bandsIn = (lo, hi) => [...Array(NB).keys()].filter(k => spec.freq[k] >= lo && spec.freq[k] < hi);
+  const WIRE = bandsIn(3000, 10000), LOW = bandsIn(150, 1000);   // LOW from 150 Hz: a conga on the kick isn't pitched at the kick
+  const riseAt = (t, ks) => {
+    const f = frameOf(t); if (f < 8 || f + 4 >= spec.frames) return null;
+    return ks.map(k => { let pk = -Infinity; for (let j = f - 1; j <= f + 3; j++) pk = Math.max(pk, spec.data[j * NB + k]);
+      const pre = []; for (let j = Math.max(0, f - 25); j <= f - 6; j++) pre.push(spec.data[j * NB + k]); return pk - median(pre); });
+  };
+  const wire = t => { const r = riseAt(t, WIRE); return r ? r.reduce((s, v) => s + v, 0) / r.length : null; };
+  const lowPeak = t => { const r = riseAt(t, LOW); if (!r) return null; let b = 0; r.forEach((v, i) => { if (v > r[b]) b = i; }); return spec.freq[LOW[b]]; };
+  const notes = [], relabel = [], drop = [];
+  const toConga = h => { h.cls = 'perc'; h.perc = 'handDrum'; h.model = 'handDrum'; h.lane = undefined; h.pitch = lowPeak(h.time) || h.pitch; h.relabelled = true; relabel.push(h); };
+
+  const snares = hits.filter(h => h.cls === 'snare' && !h.weak).map(h => ({ h, w: wire(h.time) })).filter(x => x.w !== null);
+  const clear = snares.filter(x => (x.h.p ?? 1) >= 0.9).sort((a, b) => b.w - a.w);
+  if (clear.length >= 3) {
+    const ref = median(clear.slice(0, Math.max(3, Math.ceil(clear.length / 3))).map(x => x.w));
+    if (ref > (opt.minWire ?? 0.15)) {
+      let nc = 0, nk = 0;
+      for (const { h, w } of snares) {
+        if (w >= (opt.wireShare ?? 0.4) * ref) continue;
+        const onKick = hits.some(k => k.cls === 'kick' && Math.abs(k.time - h.time) < 0.03);
+        if (onKick && w < 0.15 * ref) { drop.push(h); nk++; } else { toConga(h); nc++; }
+      }
+      if (nc || nk) notes.push(`${nc} "snare" hit(s) without snare wires heard as conga${nk ? `, ${nk} on the kick dropped` : ''}`);
+    }
+  }
+  let nt = 0;
+  for (const h of hits) if (h.cls === 'tom' && !h.relabelled) { const p = lowPeak(h.time); if (p && p > (opt.tomMax ?? 600)) { toConga(h); nt++; } }
+  if (nt) notes.push(`${nt} "tom" hit(s) ringing above 600 Hz heard as conga`);
+  return { relabel, drop, notes };
 }
