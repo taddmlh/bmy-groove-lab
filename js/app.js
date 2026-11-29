@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129f';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129f';
-import { detectGrid, barTimes } from './beats.js?b=20261129f';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129f';
-import { buildBank, bankFileName } from './bank.js?b=20261129f';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129f';
-import { oafHits, loadOaf } from './oaf.js?b=20261129f';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129f';
-import { denoise } from './denoise.js?b=20261129f';
-import { playability } from './playable.js?b=20261129f';
-import { timekeeperLine, echoes, hiddenPercussion } from './timekeeper.js?b=20261129f';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129f';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129f';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129f';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129g';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129g';
+import { detectGrid, barTimes } from './beats.js?b=20261129g';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129g';
+import { buildBank, bankFileName } from './bank.js?b=20261129g';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129g';
+import { oafHits, loadOaf } from './oaf.js?b=20261129g';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129g';
+import { denoise } from './denoise.js?b=20261129g';
+import { playability } from './playable.js?b=20261129g';
+import { timekeeperLine, echoes, hiddenPercussion } from './timekeeper.js?b=20261129g';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129g';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129g';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129g';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -843,8 +843,10 @@ $('extract').onclick = async () => {
       const skipSep = TEST_NO_DEMUCS || (lean && sepFailed() && confirm('Drum separation ran out of memory on this phone last time.\n\nOK: find the drums straight from the full song (quicker, a little less clean).\nCancel: try separating again.'));
       if (skipSep && !TEST_NO_DEMUCS) log('Skipping separation: finding drums in the full song');
       if (!skipSep) { await loadDemucs(o, (m, f, c) => { status(m, f * 0.3); if (c) crumb(c); }, { lean }); log(`Drum separator ready (${lean ? 'low-memory mode: one part at a time' : 'all parts loaded'})`); }
-      // regions: each bar +-1 s, merged when close
-      const regs = todo.map(i => [Math.max(0, S.bars[i].start - 1), Math.min(S.dur, S.bars[i].end + 1)]).sort((a, b) => a[0] - b[0]);
+      // regions: each bar plus a whole bar either side (phone: +-1 s), merged when close. The extra bars are separated and
+      // transcribed too, so smart transcription sees the groove repeat even when only one bar is marked (Matt, 2026-11-29)
+      const pad = lean ? 1 : barSec() + 0.1;
+      const regs = todo.map(i => [Math.max(0, S.bars[i].start - pad), Math.min(S.dur, S.bars[i].end + pad)]).sort((a, b) => a[0] - b[0]);
       const merged = [];
       for (const r of regs) { const l = merged[merged.length - 1]; if (l && r[0] - l[1] < 3) l[1] = Math.max(l[1], r[1]); else merged.push([...r]); }
       if (!S.drumBuf) {
@@ -977,7 +979,7 @@ function buildPatterns(force) {
   let all = S.hits.map(h => ({ ...h })).concat(extra);   // copies: the timekeeper re-voices hits for this build only
   // smart transcription: the timekeeper line a drummer would play (one per transcribed region)
   if (playOn()) for (const fr of S.flux || []) {
-    const inR = bars.filter(x => x.start >= fr.a - 0.05 && x.end <= fr.b + x.step * 2);
+    const inR = S.bars.filter(x => x.start >= fr.a - 0.05 && x.end <= fr.b + x.step * 2);   // marked or not: context bars count
     if (!inR.length) continue;
     const pick = localStorage.getItem('bmyGLTk') || 'auto';
     const dup = new Set(echoes(all.filter(h => h.time >= fr.a && h.time < fr.b)));
@@ -1841,7 +1843,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29f';
+const BUILD = '2026-11-29g';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
