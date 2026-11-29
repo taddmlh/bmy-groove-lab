@@ -164,8 +164,22 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     const ref = bandIdx.filter(k => !sig.includes(k) && sig.some(s => Math.abs(s - k) <= 4) && !sig.some(s => Math.abs(s - k) < 1));
     const score = r => sig.reduce((s, k) => s + r[k], 0) / sig.length - ref.reduce((s, k) => s + r[k], 0) / ref.length;
     const pos = R.map(score), neg = O.map(score);
-    const thr = Math.max(q(neg, 0.9) + 0.02, (median(pos) + q(neg, 0.9)) / 2);
+    const thrOf = ns => Math.max(q(ns, 0.9) + 0.02, (median(pos) + q(ns, 0.9)) / 2);
+    const thr = thrOf(neg);
     if (median(pos) <= thr) { notes.push(`${model}: too like the other drums to search for`); continue; }
+    // what else sounds there changes the test: under a kick the neighbouring bands rise too (Paradise: the conga on
+    // 3e scores lower than a bare hat), so each slot is judged against the other drums' hits of the same kind
+    const ctxOf = t => { const at = others.filter(h => Math.abs(h.time - t) < 0.04).map(h => h.cls);
+      return at.includes('kick') ? 'kick' : at.includes('snare') ? 'snare' : at.length ? 'other' : 'none'; };
+    const negBy = {};
+    others.forEach((h, i) => { const r = rise(h.time); if (r) (negBy[ctxOf(h.time)] = negBy[ctxOf(h.time)] || []).push(score(r)); });
+    if (opt.debug) console.log('neg by context', JSON.stringify(Object.fromEntries(Object.entries(negBy).map(([k, v]) => [k, v.map(x => +x.toFixed(2))]))), 'pos', pos.map(x => +x.toFixed(2)));
+    const thrAt = t => { const ns = negBy[ctxOf(t)]; return ns && ns.length >= 3 ? Math.min(thr, thrOf(ns)) : thr; };
+    // weaker evidence, judged against the typical score of the drums sounding at that slot (a kick lowers it):
+    // kept only where the same slot of the bar has it in most bars (a part repeats; a one-off near-miss doesn't)
+    const base = t => { const ns = negBy[ctxOf(t)]; return ns && ns.length >= 3 ? median(ns) : median(neg); };
+    const weakBar = 0.5 * (median(pos) - median(neg));
+    const weak = new Map();                                  // step -> [{bar, t, s}]
     const tmpl = own.reduce((a, b) => ((b.p ?? 0) > (a.p ?? 0) ? b : a));
     let n = 0;
     for (const b of bars) for (const step of opt.triplet ? [...Array(12).keys()].map(s => s * 4 / 3) : [...Array(16).keys()]) {
@@ -174,10 +188,22 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
       if (hits.concat(add).some(h => h.model === model && Math.abs(h.time - t) < Math.min(0.04, b.step * 0.4))) continue;
       let best = null;                                       // the stroke can sit a little off the grid
       for (let d = -0.02; d <= 0.02; d += 0.01) { const r = rise(t + d); if (r) { const s = score(r); if (!best || s > best.s) best = { s, t: t + d }; } }
-      if (opt.debug) console.log(model, t.toFixed(3), best && best.s.toFixed(3), 'thr', thr.toFixed(3));
-      if (best && best.s > thr) { add.push({ ...tmpl, time: best.t, p: 0, conf: 0, inferred: true, weak: false }); n++; }
+      const th = thrAt(t);
+      if (opt.debug) console.log(model, t.toFixed(3), best && best.s.toFixed(3), 'thr', th.toFixed(3), ctxOf(t));
+      if (best && best.s > th) { add.push({ ...tmpl, time: best.t, p: 0, conf: 0, inferred: true, weak: false }); n++; }
+      else if (best && best.s - base(t) >= weakBar) { const k = Math.round(step * 3); if (!weak.has(k)) weak.set(k, []); weak.get(k).push({ bar: b, t: best.t }); }
     }
-    if (n) notes.push(`${model}: ${n} hidden stroke(s) found (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
+    let nw = 0;
+    for (const [k, list] of weak) {
+      const barsWith = new Set(list.map(x => x.bar)).size;
+      const strongElsewhere = bars.some(b => !list.some(x => x.bar === b) && hits.concat(add).some(h => h.model === model
+        && Math.abs((h.time - b.start) / b.step * 3 - k) < 1.2));
+      if (barsWith >= 2 && barsWith >= 0.6 * bars.length || barsWith >= 1 && strongElsewhere) {
+        for (const x of list) { add.push({ ...tmpl, time: x.t, p: 0, conf: 0, inferred: true, weak: false }); n++; nw++; }
+      }
+    }
+    if (opt.debug) console.log('weak candidates', [...weak].map(([k, l]) => k / 3 + ':' + l.length), 'weakBar', weakBar.toFixed(2));
+    if (n) notes.push(`${model}: ${n} hidden stroke(s) found${nw ? ` (${nw} weaker ones that repeat bar to bar)` : ''} (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
   }
   return { add, notes };
 }
