@@ -7,8 +7,8 @@
 //     the timekeeper's grid.
 //  2. Each slot of the beat (e.g. triplet 2) is part of the line when it sounds in most beats: it is then played in
 //     every beat, including where it was masked, except where the timekeeping hand is on a crash.
-//  3. One hand, one surface: the line is voiced on one timekeeper (closed hat or ride, by majority of what the
-//     transcriber heard on the line). Velocities follow how loud each slot of the beat usually is.
+//  3. One hand, one surface: the line is voiced on one timekeeper (closed hat, or ride when the user picks it).
+//     Velocities follow how loud each slot of the beat usually is.
 // Only adds or re-voices timekeeping strokes; never removes anything else.
 
 const SUBDIV = [{ n: 2, name: '8ths' }, { n: 3, name: '8th triplets' }, { n: 4, name: '16ths' }];
@@ -70,7 +70,9 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
   const near = t => hits.filter(h => voiceOf(h) && Math.abs(h.time - t) < tol);
   const votes = {};
   for (const s of line) for (const e of s.ev) for (const h of near(e.t)) votes[voiceOf(h)] = (votes[voiceOf(h)] || 0) + 1;
-  const voice = opt.voice || Object.entries(votes).filter(([v]) => v !== 'hhOpen').sort((a, b) => b[1] - a[1])[0]?.[0] || 'hhClosed';
+  // the surface: closed hat unless the user picks ride. (Majority of the transcriber's calls was tried first: BMY
+  // calls quiet hats "ride" and the hat lane then played the ride sample, which rings like an open hat. Matt, 2026-11-29)
+  const voice = opt.voice === 'ride' ? 'ride' : 'hhClosed';
   const lane = KEEP[voice], cls = voice === 'ride' ? 'cymbal' : 'hihat';
   const top = Math.max(...line.map(s => s.level), 1e-6);
   const velOf = lv => (lv > 0.75 * top ? 'n2' : lv > 0.45 * top ? 'n1' : 'sf');
