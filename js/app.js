@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129k';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129k';
-import { detectGrid, barTimes } from './beats.js?b=20261129k';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129k';
-import { buildBank, bankFileName } from './bank.js?b=20261129k';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129k';
-import { oafHits, loadOaf } from './oaf.js?b=20261129k';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129k';
-import { denoise } from './denoise.js?b=20261129k';
-import { playability } from './playable.js?b=20261129k';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261129k';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129k';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129k';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129k';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261129l';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261129l';
+import { detectGrid, barTimes } from './beats.js?b=20261129l';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261129l';
+import { buildBank, bankFileName } from './bank.js?b=20261129l';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261129l';
+import { oafHits, loadOaf } from './oaf.js?b=20261129l';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261129l';
+import { denoise } from './denoise.js?b=20261129l';
+import { playability } from './playable.js?b=20261129l';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261129l';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261129l';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261129l';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261129l';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -979,7 +979,7 @@ function buildPatterns(force) {
   if (!bars.length) return;
   assignLanes(S.hits, bars);
   S.oneShots = percAllocation(S.hits, bars);
-  for (const [l, x] of Object.entries(S.shotUser || {})) if (S.oneShots[l]) S.oneShots[l] = { ...S.oneShots[l], ...x, user: true };   // the user's choice of sound
+  for (const [l, x] of Object.entries(S.shotUser || {})) S.oneShots[l] = { count: 0, ...(S.oneShots[l] || {}), ...x, user: true };   // the user's choice of sound
   setOneShotSounds(S.oneShots);
   if (Object.keys(S.oneShots).length)
     log('Percussion on the one-shot lanes: ' + Object.entries(S.oneShots).map(([l, x]) => `${l.slice(-1)} = ${x.name} (GM ${x.gm}, ${x.count} hits)`).join(', '));
@@ -1118,8 +1118,9 @@ function renderGrid() {
   for (const l of LANES) {
     const row = document.createElement('div'); row.className = 'row';
     const color = l.role === 'closedHat' && p.hatUseAlt ? '#d9b326' : l.color;
-    const shot = S.oneShots && S.oneShots[l.role];
-    row.innerHTML = `<div class="glyph" title="${l.role === 'closedHat' && p.hatUseAlt ? 'Ride (hat lane)' : shot ? `${l.name}: ${shot.name} (GM ${shot.gm})` : l.name}">${laneGlyph({ ...l, color })}${shot ? `<select class="shotTag" aria-label="${esc(l.name)} sound">${SHOT_SOUNDS.map(([gm, n]) => `<option value="${gm}"${gm === shot.gm ? ' selected' : ''}>${esc(n)}</option>`).join('')}${SHOT_SOUNDS.some(x => x[0] === shot.gm) ? '' : `<option value="${shot.gm}" selected>${esc(shot.name)}</option>`}</select>` : ''}</div>`;
+    const isShot = /^oneShot[ABC]$/.test(l.role);
+    const shot = S.oneShots && S.oneShots[l.role] || (isShot ? { gm: 0, name: 'Sound…', none: true } : null);   // empty one-shot lane: still choose a sound
+    row.innerHTML = `<div class="glyph" title="${l.role === 'closedHat' && p.hatUseAlt ? 'Ride (hat lane)' : shot ? `${l.name}: ${shot.name} (GM ${shot.gm})` : l.name}">${laneGlyph({ ...l, color })}${shot ? `<select class="shotTag" aria-label="${esc(l.name)} sound">${SHOT_SOUNDS.map(([gm, n]) => `<option value="${gm}"${gm === shot.gm ? ' selected' : ''}>${esc(n)}</option>`).join('')}${SHOT_SOUNDS.some(x => x[0] === shot.gm) ? '' : `<option value="${shot.gm}" selected${shot.none ? ' disabled' : ''}>${esc(shot.name)}</option>`}</select>` : ''}</div>`;
     if (shot) {                                             // tap the sound name to choose another (GM tag + preview sample)
       const sel = row.querySelector('select.shotTag');
       sel.onclick = e => e.stopPropagation();
@@ -1852,7 +1853,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-29k';
+const BUILD = '2026-11-29l';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

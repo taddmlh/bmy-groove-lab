@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261129k';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261129l';
 
 export const LANES = [   // BMY grid order, top to bottom
   { role: 'crash', name: 'Crash', color: '#d9b326' },
@@ -53,8 +53,15 @@ function percUnits(hits, bars) {
     if (!hs.length) continue;
     if (!PITCHED[perc] || hs.some(h => !h.pitch)) { hs.forEach(h => add(perc, { perc, ...PERC[perc] }, h)); continue; }
     const ps = hs.map(h => h.pitch).sort((a, b) => a - b);
-    let cut = -1, r = 1.12;                                  // biggest pitch gap (> 2 semitones), 15 %+ of hits each side
-    for (let i = 1; i < ps.length; i++) if (ps[i] / ps[i - 1] > r && i >= 0.15 * ps.length && ps.length - i >= 0.15 * ps.length) { r = ps[i] / ps[i - 1]; cut = i; }
+    // two groups in log pitch with the least spread (Otsu), 15 %+ of hits each side, medians 3+ semitones apart.
+    // (The biggest single gap picked a stray high slap over the real high/low conga split: Follow Me Home, 2026-11-29)
+    let cut = -1, best = Infinity;
+    const lp = ps.map(Math.log), sse = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return a.reduce((x, y) => x + (y - m) ** 2, 0); };
+    for (let i = 1; i < ps.length; i++) {
+      if (i < 0.15 * ps.length || ps.length - i < 0.15 * ps.length) continue;
+      const e = sse(lp.slice(0, i)) + sse(lp.slice(i)), ratio = ps[Math.floor((i + ps.length) / 2)] / ps[Math.floor(i / 2)];
+      if (e < best && ratio > 1.19) { best = e; cut = i; }
+    }
     if (cut < 0) { const nm = pairNames(perc, ps[ps.length >> 1]).all; hs.forEach(h => add(perc, { perc, ...nm }, h)); continue; }
     const split = (ps[cut - 1] + ps[cut]) / 2, nm = pairNames(perc, ps[Math.floor((cut + ps.length) / 2)]);
     hs.forEach(h => { const part = h.pitch >= split ? 'high' : 'low'; add(`${perc}:${part}`, { perc, ...nm[part] }, h); });

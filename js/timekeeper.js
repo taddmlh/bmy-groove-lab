@@ -155,11 +155,28 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
   const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
   const PITCHED = new Set(opt.models || ['wood', 'bell', 'handDrum']);
   const add = [], notes = [];
+  // a high and a low conga are two instruments: learn each from its own hits (split at the biggest pitch gap)
+  const groups = [];
   for (const model of PITCHED) {
-    bandIdx = bandsFor(model);
     const own = hits.filter(h => h.model === model && !h.inferred && (h.p ?? 1) >= 0.6);
+    const ps = own.map(h => h.pitch).filter(Boolean).sort((a, b) => a - b);
+    let cut = null, best = Infinity;                       // two groups in log pitch with the least spread (Otsu)
+    const lp = ps.map(Math.log), sse = a => { const m = a.reduce((x, y) => x + y, 0) / a.length; return a.reduce((x, y) => x + (y - m) ** 2, 0); };
+    for (let i = 2; i <= lp.length - 2; i++) {
+      const e = sse(lp.slice(0, i)) + sse(lp.slice(i));
+      const ratio = Math.exp(median(lp.slice(i)) - median(lp.slice(0, i)));
+      if (e < best && ratio > 1.2) { best = e; cut = Math.sqrt(ps[i - 1] * ps[i]); }
+    }
+    if (cut && own.every(h => h.pitch)) {
+      groups.push({ model, part: 'low', own: own.filter(h => h.pitch < cut), cut, lowSide: true });
+      groups.push({ model, part: 'high', own: own.filter(h => h.pitch >= cut), cut, lowSide: false });
+    } else groups.push({ model, part: '', own });
+  }
+  for (const { model, part, own, cut, lowSide } of groups) {
+    bandIdx = bandsFor(model);
+    const same = h => h.model === model && (cut === undefined || !h.pitch || (h.pitch < cut) === lowSide);
     if (own.length < 2) continue;
-    const others = hits.filter(h => h.model !== model && !hits.some(o => o.model === model && Math.abs(o.time - h.time) < 0.04));
+    const others = hits.filter(h => h.model !== model && !hits.some(o => same(o) && Math.abs(o.time - h.time) < 0.04));
     const R = own.map(h => rise(h.time)).filter(Boolean), O = others.map(h => rise(h.time)).filter(Boolean);
     if (R.length < 2 || O.length < 3) continue;
     const mean = (rows, k) => rows.reduce((s, r) => s + r[k], 0) / rows.length;
@@ -174,7 +191,7 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     const thrOf = ns => Math.max(hiOf(ns) + 0.02, (median(pos) + hiOf(ns)) / 2);
     const thr = thrOf(neg);
     if (opt.debug) console.log(model, 'sig', sig.map(k => Math.round(spec.freq[k])), 'pos', pos.map(v => +v.toFixed(2)), 'neg', neg.map(v => +v.toFixed(2)).sort((a, b) => a - b), 'thr', thr.toFixed(2));
-    if (median(pos) <= thr) { notes.push(`${model}: too like the other drums to search for`); continue; }
+    if (median(pos) <= thr) { notes.push(`${model}${part ? ` (${part})` : ''}: too like the other drums to search for`); continue; }
     // what else sounds there changes the test: under a kick the neighbouring bands rise too (Paradise: the conga on
     // 3e scores lower than a bare hat), so each slot is judged against the other drums' hits of the same kind
     const ctxOf = t => { const at = others.filter(h => Math.abs(h.time - t) < 0.04).map(h => h.cls);
@@ -193,7 +210,7 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     for (const b of bars) for (const step of opt.triplet ? [...Array(12).keys()].map(s => s * 4 / 3) : [...Array(16).keys()]) {
       const t = b.start + step * b.step;
       if (t >= b.end - b.step / 4) continue;
-      if (hits.concat(add).some(h => h.model === model && Math.abs(h.time - t) < Math.min(0.04, b.step * 0.4))) continue;
+      if (hits.concat(add).some(h => same(h) && Math.abs(h.time - t) < Math.min(0.04, b.step * 0.4))) continue;
       let best = null;                                       // the stroke can sit a little off the grid
       for (let d = -0.02; d <= 0.02; d += 0.01) { const r = rise(t + d); if (r) { const s = score(r); if (!best || s > best.s) best = { s, t: t + d }; } }
       const th = thrAt(t);
@@ -204,14 +221,14 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     let nw = 0;
     for (const [k, list] of weak) {
       const barsWith = new Set(list.map(x => x.bar)).size;
-      const strongElsewhere = bars.some(b => !list.some(x => x.bar === b) && hits.concat(add).some(h => h.model === model
+      const strongElsewhere = bars.some(b => !list.some(x => x.bar === b) && hits.concat(add).some(h => same(h)
         && Math.abs((h.time - b.start) / b.step * 3 - k) < 1.2));
       if (barsWith >= 2 && barsWith >= 0.6 * bars.length || barsWith >= 1 && strongElsewhere) {
         for (const x of list) { add.push({ ...tmpl, time: x.t, p: 0, conf: 0, inferred: true, weak: false }); n++; nw++; }
       }
     }
     if (opt.debug) console.log('weak candidates', [...weak].map(([k, l]) => k / 3 + ':' + l.length), 'weakBar', weakBar.toFixed(2));
-    if (n) notes.push(`${model}: ${n} hidden stroke(s) found${nw ? ` (${nw} weaker ones that repeat bar to bar)` : ''} (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
+    if (n) notes.push(`${model}${part ? ` (${part})` : ''}: ${n} hidden stroke(s) found${nw ? ` (${nw} weaker ones that repeat bar to bar)` : ''} (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
   }
   return { add, notes };
 }
