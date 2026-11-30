@@ -78,17 +78,29 @@ let ctx, master, glue, man, kitId, bufs = {}, refBuf = null, strips = {}, chain 
 const recipeKey = k => 'bmyMixer.' + k;
 const dbToGain = db => db <= -60 ? 0 : Math.pow(10, db / 20);
 
+// iOS Safari: a context left behind when another app (Loopy Pro, Groove Lab, a call) takes the audio can stay
+// 'interrupted' or silent after it comes back, so after the page has been hidden, or when it won't run, the
+// whole graph is rebuilt on the next tap (decoded buffers carry over). No forced sample rate: a context at a
+// rate the hardware isn't running at can play silence on some iOS versions.
+let ctxStale = false, busNode = null, refGain = null;
 function audio() {
+  if (ctx && (ctxStale || ctx.state === 'interrupted' || ctx.state === 'closed')) {
+    try { ctx.close(); } catch (e) {}
+    ctx = null; busNode = null; refGain = null; chain = {};
+  }
+  ctxStale = false;
   if (!ctx) {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-    ctx = new AudioContext({ sampleRate: 48000 });
+    ctx = new AudioContext();
     glue = ctx.createDynamicsCompressor(); glue.threshold.value = -18; glue.ratio.value = 3; glue.attack.value = 0.01; glue.release.value = 0.15; glue.knee.value = 6;
     master = ctx.createGain(); master.connect(ctx.destination);
+    if (man && R) buildChain();
   }
   if (ctx.state !== 'running') ctx.resume();
   return ctx;
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && playing) stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (playing) stop(); ctxStale = true; } });
+window.addEventListener('pageshow', e => { if (e.persisted) ctxStale = true; });
 
 function defaults() {
   const r = { kit: kitId, version: 1, channels: {}, master: { glue: false, gainDb: 0 }, laneTrim: {} };
@@ -142,7 +154,6 @@ function buildChain() {
   }
   applyMix();
 }
-let busNode;
 function bus() {
   if (!busNode) { busNode = ctx.createGain(); }
   busNode.disconnect(); glue.disconnect();
@@ -251,8 +262,8 @@ function tick() {
 
 // The reference is a different recording chain at a different level: match its loudness to My mix (median RMS
 // ratio over every drum at n2) so the A/B compares tone and balance, not volume.
-let refGain, refDb = 0;
-function refGainNode() { if (!refGain) { refGain = ctx.createGain(); refGain.connect(master); } return refGain; }
+let refDb = 0;
+function refGainNode() { if (!refGain) { refGain = ctx.createGain(); refGain.gain.value = Math.pow(10, refDb / 20); refGain.connect(master); } return refGain; }
 function matchRef() {
   if (!refBuf) return;
   const sr = refBuf.sampleRate, rl = refBuf.getChannelData(0), rr = refBuf.getChannelData(refBuf.numberOfChannels > 1 ? 1 : 0);
