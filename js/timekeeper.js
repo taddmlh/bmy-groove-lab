@@ -252,24 +252,33 @@ export function instrumentCheck(hits, spec, opt = {}) {
     return ks.map(k => { let pk = -Infinity; for (let j = f - 1; j <= f + 3; j++) pk = Math.max(pk, spec.data[j * NB + k]);
       const pre = []; for (let j = Math.max(0, f - 25); j <= f - 6; j++) pre.push(spec.data[j * NB + k]); return pk - median(pre); });
   };
-  const wire = t => { const r = riseAt(t, WIRE); return r ? r.reduce((s, v) => s + v, 0) / r.length : null; };
+  // energy rise (dB) of a band at t: loudest of the next frames over the median of the 60-250 ms before
+  const riseDb = (t, ks) => { const f = frameOf(t); if (f < 8 || f + 4 >= spec.frames) return null;
+    const e = j => { let s = 0; for (const k of ks) s += (10 ** spec.data[j * NB + k] - 1) ** 2; return 10 * Math.log10(s + 1e-12); };
+    let pk = -Infinity; for (let j = f - 1; j <= f + 3; j++) pk = Math.max(pk, e(j));
+    const pre = []; for (let j = Math.max(0, f - 25); j <= f - 6; j++) pre.push(e(j)); return pk - median(pre); };
+  const BODY = bandsIn(150, 1000);
   const lowPeak = t => { const r = riseAt(t, LOW); if (!r) return null; let b = 0; r.forEach((v, i) => { if (v > r[b]) b = i; }); return spec.freq[LOW[b]]; };
   const notes = [], relabel = [], drop = [];
   const toConga = h => { h.cls = 'perc'; h.perc = 'handDrum'; h.model = 'handDrum'; h.lane = undefined; h.pitch = lowPeak(h.time) || h.pitch; h.relabelled = true; relabel.push(h); };
 
-  const snares = hits.filter(h => h.cls === 'snare' && !h.weak).map(h => ({ h, w: wire(h.time) })).filter(x => x.w !== null);
+  // A snare has wires: its 3-10 kHz rise keeps up with its body (150-1000 Hz) at ANY volume. A conga's body rises
+  // with almost no wire. Both tests: quiet in the wire band next to the song's clear snares (10 dB+ down), AND
+  // body-heavy (wire 12 dB+ under body). Shape alone keeps quiet ghost notes snares (Rosanna, 2026-11-30: they
+  // were turned into congas when only the wire level was tested); level alone keeps fat backbeats snares.
+  const snares = hits.filter(h => h.cls === 'snare' && !h.weak)
+    .map(h => ({ h, w: riseDb(h.time, WIRE), b: riseDb(h.time, BODY) })).filter(x => x.w !== null && x.b !== null);
   const clear = snares.filter(x => (x.h.p ?? 1) >= 0.9).sort((a, b) => b.w - a.w);
   if (clear.length >= 3) {
     const ref = median(clear.slice(0, Math.max(3, Math.ceil(clear.length / 3))).map(x => x.w));
-    if (ref > (opt.minWire ?? 0.15)) {
+    if (ref > (opt.minWireDb ?? 12)) {
       let nc = 0, nk = 0; const later = [];
-      for (const { h, w } of snares) {
-        if (w >= (opt.wireShare ?? 0.4) * ref) continue;
+      for (const { h, w, b } of snares) {
+        if (w >= ref - (opt.wireDrop ?? 10) || w - b >= -(opt.bodyHeavy ?? 12)) continue;    // a snare (loud, or wires in proportion)
         const onKick = hits.some(k => k.cls === 'kick' && Math.abs(k.time - h.time) < 0.03);
-        if (onKick && w < 0.15 * ref) later.push(h); else { toConga(h); nc++; }
+        if (onKick) later.push(h); else { toConga(h); nc++; }
       }
-      // on the kick with no wires at all: a conga when it sounds at the congas' pitch (Follow Me Home beat 3:
-      // conga, kick and hat together), else the kick heard twice
+      // on the kick: a conga when it sounds at the congas' pitch (Follow Me Home beat 3), else the kick heard twice
       const cp = median(relabel.map(h => h.pitch).filter(Boolean));
       for (const h of later) { const p = lowPeak(h.time); if (cp && p && p > cp / 1.3 && p < cp * 1.3) { toConga(h); nc++; } else { drop.push(h); nk++; } }
       if (nc || nk) notes.push(`${nc} "snare" hit(s) without snare wires heard as conga${nk ? `, ${nk} on the kick dropped` : ''}`);
