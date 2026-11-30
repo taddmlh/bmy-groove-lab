@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130g';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130g';
-import { detectGrid, barTimes } from './beats.js?b=20261130g';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130g';
-import { buildBank, bankFileName } from './bank.js?b=20261130g';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130g';
-import { oafHits, loadOaf } from './oaf.js?b=20261130g';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130g';
-import { denoise } from './denoise.js?b=20261130g';
-import { playability } from './playable.js?b=20261130g';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130g';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130g';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130g';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130g';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130h';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130h';
+import { detectGrid, barTimes } from './beats.js?b=20261130h';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130h';
+import { buildBank, bankFileName } from './bank.js?b=20261130h';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130h';
+import { oafHits, loadOaf } from './oaf.js?b=20261130h';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130h';
+import { denoise } from './denoise.js?b=20261130h';
+import { playability } from './playable.js?b=20261130h';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130h';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130h';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130h';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130h';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -57,7 +57,21 @@ async function getOrt() {
 // iOS audio routing (2026-11-30, Bluetooth earphones silent): 'playback' while only playing, so output follows the
 // current route (Bluetooth A2DP, speaker) like a music app; 'play-and-record' only while a mic is open. Safari 16.4+.
 function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) {} }
+// 2026-11-30: after the app has been in the background, iOS can leave the audio context "running" but silent
+// (Matt had to relaunch). So the first audio use after coming back builds a fresh context; AudioBuffers carry over,
+// nodes are rebuilt per play. Not while recording or in a Perform take (their clocks live on the old context).
+let ctxStale = false;
 function audioCtx() {
+  if (actx && ctxStale) {
+    let busyAudio = false; try { busyAudio = !!(rec || (P && (P.rec || P.stream))); } catch (e) {}
+    if (!busyAudio) {
+      ctxStale = false;
+      try { killNodes(); } catch (e) {}
+      try { actx.close(); } catch (e) {}
+      actx = null; gains = {}; nodes = {};
+      log('Audio: new audio context after returning to the app');
+    }
+  }
   if (!actx) {
     audioSession('playback');
     actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
@@ -1389,7 +1403,13 @@ async function exportFile() {
 }
 
 $('bankName').addEventListener('input', scheduleSave);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    saveNow(); if (actx) ctxStale = true;
+    try { if (playing) stopPlay(); } catch (e) {}
+    try { if (!P.rec) { stopClock(); stopFollow(); } } catch (e) {}   // click/Listen live on the old context
+  }
+});
 $('saveStem').onclick = async () => {
   if (!S.drumBuf || !S.extracted.length) { status('No drums yet: extract some bars first.'); return; }
   const a = Math.min(...S.extracted.map(r => r[0])), b = Math.max(...S.extracted.map(r => r[1]));
@@ -1877,7 +1897,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-30g';
+const BUILD = '2026-11-30h';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
