@@ -26,7 +26,12 @@ LANES = {
 }
 GL_VELS = {'gh': 28, 'sf': 46, 'n1': 66, 'n2': 82, 'a1': 102, 'a2': 116}
 MAX_SEC = {'crash': 4.0, 'ride': 3.0, 'openHat': 2.0}
-REF_SNARE_N2_RMS = 0.13355          # GeneralUser Standard 1 snare, n2, first 150 ms (kit/38-snare.wav)
+# GeneralUser Standard 1, n2 layer, RMS of the first 150 ms (render_sfz_kits.ref_rms): each drum's n2 hit is set to
+# this loudness, like the other "Real" kits, so kits compare fairly and the balance is a familiar one; each drum's
+# own dynamics (its velocity layers) stay as recorded. The mixer will set a kit's balance by ear later.
+REF_N2_RMS = {'snare': 0.13355, 'kick': 0.14601, 'closedHat': 0.01828, 'crash': 0.06294, 'ride': 0.01639,
+              'tomHigh': 0.1656, 'tomMid': 0.15421, 'tomFloor': 0.12485, 'openHat': 0.04087, 'sidestick': 0.05311,
+              'snareAlt': 0.13355}
 THR = 10 ** (-66 / 20)
 
 
@@ -124,18 +129,17 @@ def main(kit_dir, program, name, out_dir, n_layers=12):
             print(f'  no {lane}'); continue
         smp = kit.samples(inst)
         lanes[lane] = (inst, note, smp)
-    # one global gain: the snare's n2 hit at GeneralUser's loudness
-    sn = kit.render(lanes['snare'][0], pick(lanes['snare'][2], GL_VELS['n2']))[:, :2].mean(1)
-    g = REF_SNARE_N2_RMS / (float(np.sqrt(np.mean(sn[:int(0.15 * kit.sr)] ** 2))) + 1e-9)
-    print(f'global gain {20 * np.log10(g):+.1f} dB')
     man = {'kit': f'{name} (DrumGizmo, CC BY 4.0), its own stereo mix, rendered by tools/render_drumgizmo.py',
            'sr': kit.sr, 'velocities': GL_VELS, 'notes': {}, 'licence': 'CC-BY-4.0', 'author': 'DrumGizmo'}
     pack, peak = {}, 0.0
     for lane, (inst, note, smp) in lanes.items():
+        n2 = kit.render(inst, pick(smp, GL_VELS['n2']))[:, :2].mean(1)
+        g = REF_N2_RMS[lane] / (float(np.sqrt(np.mean(n2[:int(0.15 * kit.sr)] ** 2))) + 1e-9)
         st = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in sf_vels]
         gl = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in GL_VELS.values()]
         peak = max(peak, max(float(np.abs(a).max()) for a in st + gl))
         pack[lane] = (st, gl, note, inst, len(smp))
+        print(f'  {lane:9s} gain {20 * np.log10(g):+5.1f} dB')
     lim = 0.99 / peak if peak > 0.99 else 1.0
     if lim < 1:
         print(f'limited by {20 * np.log10(lim):.1f} dB to avoid clipping')
