@@ -1,0 +1,167 @@
+"""Render a DrumGizmo kit (drumkit XML + per-instrument XML + multichannel WAVs) into
+  - Groove Lab's kit format: kit/<program>/kit.json + one mono WAV per lane (6 BMY velocity layers), and
+  - a layers file for tools/build_bmy_sf2.py: N stereo velocity layers per lane (int16), with their velocities.
+
+DrumGizmo describes every recorded hit with a "power" (how hard it was hit). For a MIDI velocity v the hit chosen
+is the one whose sqrt(power / max power) is closest to v/127 (amplitude grows with velocity), so the kit's own
+dynamics are kept. Only the kit's OWN mix is used here: for a stereo-mix kit (Left/Right channels, e.g.
+CrocellKit_Stereo_MIX) that is the engineer's mix; multichannel kits need a mix recipe (the mixer, later).
+One global gain puts the snare's n2 hit at the loudness of GeneralUser Standard 1's, so switching kits keeps the
+level, while the balance between drums is the kit's own.
+
+    python3 render_drumgizmo.py <kit dir> <program> "<name>" <out dir> [--layers 12]
+"""
+import json, os, sys, wave, xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+
+# BMY lane -> DrumGizmo instrument name candidates (first found wins), and the GM note Groove Lab files use
+LANES = {
+    'kick': (['KDrumR', 'KDrumL', 'Kick', 'KDrum'], 36), 'sidestick': (['SnareRim', 'SnareSideStick'], 37),
+    'snare': (['Snare'], 38), 'snareAlt': (['SnareRimShot', 'Snare'], 40),
+    'closedHat': (['HihatClosed', 'HihatClosedNoPedal'], 42), 'openHat': (['HihatOpen', 'HihatSemiOpen'], 46),
+    'tomHigh': (['Tom1'], 48), 'tomMid': (['Tom2'], 47), 'tomFloor': (['FTom1', 'FTom2'], 43),
+    'crash': (['CrashL', 'CrashR', 'Crash'], 49), 'ride': (['RideR', 'Ride'], 51),
+}
+GL_VELS = {'gh': 28, 'sf': 46, 'n1': 66, 'n2': 82, 'a1': 102, 'a2': 116}
+MAX_SEC = {'crash': 4.0, 'ride': 3.0, 'openHat': 2.0}
+REF_SNARE_N2_RMS = 0.13355          # GeneralUser Standard 1 snare, n2, first 150 ms (kit/38-snare.wav)
+THR = 10 ** (-66 / 20)
+
+
+def read_wav(path):
+    with wave.open(str(path)) as w:
+        ch, sw, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    if sw == 3:
+        b = np.frombuffer(raw, np.uint8).reshape(-1, 3)
+        x = (b[:, 0].astype(np.int32) | (b[:, 1].astype(np.int32) << 8) | (b[:, 2].astype(np.int32) << 16))
+        x = np.where(x & 0x800000, x - 0x1000000, x).astype(np.float32) / 8388608.0
+    elif sw == 2:
+        x = np.frombuffer(raw, '<i2').astype(np.float32) / 32768.0
+    elif sw == 4:
+        x = np.frombuffer(raw, '<i4').astype(np.float32) / 2147483648.0
+    else:
+        raise ValueError(f'{path}: {sw * 8}-bit not supported')
+    return x.reshape(-1, ch), sr
+
+
+class DGKit:
+    def __init__(self, kit_dir):
+        self.dir = Path(kit_dir)
+        xmls = [p for p in self.dir.glob('*.xml') if ET.parse(p).getroot().tag == 'drumkit']
+        if not xmls:
+            raise FileNotFoundError('no drumkit XML in ' + kit_dir)
+        root = ET.parse(xmls[0]).getroot()
+        self.sr = int(root.get('samplerate', '48000'))
+        self.out_channels = [c.get('name') for c in root.find('channels')]
+        self.instruments = {}
+        for inst in root.find('instruments'):
+            cmap = {m.get('in'): m.get('out') for m in inst.findall('channelmap')}
+            self.instruments[inst.get('name')] = (self.dir / inst.get('file'), cmap)
+
+    def samples(self, name):
+        """[(power, {out channel: (wav path, file channel)})] for an instrument."""
+        path, cmap = self.instruments[name]
+        out = []
+        for s in ET.parse(path).getroot().iter('sample'):
+            chans = {}
+            for af in s.findall('audiofile'):
+                o = cmap.get(af.get('channel'))
+                if o:
+                    chans[o] = (path.parent / af.get('file'), int(af.get('filechannel', '1')) - 1)
+            out.append((float(s.get('power', '0')), chans))
+        return out
+
+    def render(self, name, sample):
+        """The kit's output channels for one sample -> float32 (n, len(out_channels))."""
+        _, chans = sample
+        cols, cache = [], {}
+        for o in self.out_channels:
+            if o not in chans:
+                cols.append(None); continue
+            f, c = chans[o]
+            if f not in cache:
+                cache[f] = read_wav(f)[0]
+            cols.append(cache[f][:, c])
+        n = max(len(c) for c in cols if c is not None)
+        return np.stack([np.pad(c, (0, n - len(c))) if c is not None else np.zeros(n, np.float32) for c in cols], 1)
+
+
+def pick(samples, vel):
+    pmax = max(p for p, _ in samples)
+    target = vel / 127.0
+    return min(samples, key=lambda s: abs(np.sqrt(max(s[0], 0) / pmax) - target))
+
+
+def trim(a, lane, sr):
+    cap = int(MAX_SEC.get(lane, 1.6) * sr)
+    env = np.abs(a).max(1)
+    cut = len(a) > cap and float(env[cap:].max()) >= THR
+    a = a[:cap]; env = env[:cap]
+    e = len(env) - 1
+    while e > 0 and env[e] < THR:
+        e -= 1
+    a = a[:min(len(a), e + 64)].copy()
+    f = min(int(0.4 * sr) if cut else int(0.005 * sr), len(a))
+    a[len(a) - f:] *= (np.linspace(1, 0, f, dtype=np.float32) ** (2 if cut else 1))[:, None]
+    return a
+
+
+def main(kit_dir, program, name, out_dir, n_layers=12):
+    kit = DGKit(kit_dir)
+    out = Path(out_dir) / str(program)
+    out.mkdir(parents=True, exist_ok=True)
+    if len(kit.out_channels) != 2:
+        print(f'note: {len(kit.out_channels)} output channels; summing Left-ish/Right-ish halves needs a mix recipe; '
+              f'using channel 1 as L and 2 as R for now')
+    sf_vels = [int(round(v)) for v in np.linspace(14, 124, n_layers)]
+    lanes = {}
+    for lane, (cands, note) in LANES.items():
+        inst = next((c for c in cands if c in kit.instruments), None)
+        if not inst:
+            print(f'  no {lane}'); continue
+        smp = kit.samples(inst)
+        lanes[lane] = (inst, note, smp)
+    # one global gain: the snare's n2 hit at GeneralUser's loudness
+    sn = kit.render(lanes['snare'][0], pick(lanes['snare'][2], GL_VELS['n2']))[:, :2].mean(1)
+    g = REF_SNARE_N2_RMS / (float(np.sqrt(np.mean(sn[:int(0.15 * kit.sr)] ** 2))) + 1e-9)
+    print(f'global gain {20 * np.log10(g):+.1f} dB')
+    man = {'kit': f'{name} (DrumGizmo, CC BY 4.0), its own stereo mix, rendered by tools/render_drumgizmo.py',
+           'sr': kit.sr, 'velocities': GL_VELS, 'notes': {}, 'licence': 'CC-BY-4.0', 'author': 'DrumGizmo'}
+    pack, peak = {}, 0.0
+    for lane, (inst, note, smp) in lanes.items():
+        st = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in sf_vels]
+        gl = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in GL_VELS.values()]
+        peak = max(peak, max(float(np.abs(a).max()) for a in st + gl))
+        pack[lane] = (st, gl, note, inst)
+    lim = 0.99 / peak if peak > 0.99 else 1.0
+    if lim < 1:
+        print(f'limited by {20 * np.log10(lim):.1f} dB to avoid clipping')
+    sf = {'__vels': np.array(sf_vels, np.int16), '__sr': np.array([kit.sr], np.int32)}
+    for lane, (st, gl, note, inst) in pack.items():
+        mono = [a.mean(1) * lim for a in gl]
+        data = np.concatenate(mono); lay, o = [], 0
+        for a in mono:
+            lay.append([o, len(a)]); o += len(a)
+        f = f'{note}-{lane}.wav'
+        with wave.open(str(out / f), 'wb') as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(kit.sr)
+            w.writeframes((np.clip(data, -1, 1) * 32767).round().astype('<i2').tobytes())
+        man['notes'][lane] = {'note': note, 'file': f, 'layers': lay, 'source': inst,
+                              'exclusiveClass': 1 if lane in ('closedHat', 'openHat') else 0}
+        for i, a in enumerate(st):
+            sf[f'{lane}__{i}'] = (np.clip(a * lim, -1, 1) * 32767).round().astype(np.int16)
+        print(f'  {lane:9s} <- {inst:14s} {len(smp):3d} hits')
+    (out / 'kit.json').write_text(json.dumps(man, indent=1))
+    np.savez_compressed(Path(out_dir) / f'{program}.layers.npz', **sf)
+    print(f'{name}: {len(pack)} lanes -> {out}/ and {program}.layers.npz ({n_layers} stereo layers per lane)')
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    n = 12
+    if '--layers' in a:
+        i = a.index('--layers'); n = int(a[i + 1]); del a[i:i + 2]
+    main(a[0], int(a[1]), a[2], a[3], n)
