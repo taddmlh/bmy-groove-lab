@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130d';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130d';
-import { detectGrid, barTimes } from './beats.js?b=20261130d';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130d';
-import { buildBank, bankFileName } from './bank.js?b=20261130d';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130d';
-import { oafHits, loadOaf } from './oaf.js?b=20261130d';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130d';
-import { denoise } from './denoise.js?b=20261130d';
-import { playability } from './playable.js?b=20261130d';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130d';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130d';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130d';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130d';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130e';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130e';
+import { detectGrid, barTimes } from './beats.js?b=20261130e';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130e';
+import { buildBank, bankFileName } from './bank.js?b=20261130e';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130e';
+import { oafHits, loadOaf } from './oaf.js?b=20261130e';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130e';
+import { denoise } from './denoise.js?b=20261130e';
+import { playability } from './playable.js?b=20261130e';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130e';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130e';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130e';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130e';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -54,9 +54,17 @@ async function getOrt() {
   ort.env.wasm.numThreads = 1;
   return ort;
 }
+// iOS audio routing (2026-11-30, Bluetooth earphones silent): 'playback' while only playing, so output follows the
+// current route (Bluetooth A2DP, speaker) like a music app; 'play-and-record' only while a mic is open. Safari 16.4+.
+function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) {} }
 function audioCtx() {
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
-  if (actx.state === 'suspended') actx.resume();
+  if (!actx) {
+    audioSession('playback');
+    actx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SR });
+    actx.onstatechange = () => log(`Audio: ${actx.state}`);
+  }
+  // 'interrupted' (a route change, e.g. earphones connected, or a call) as well as 'suspended': resume
+  if (actx.state !== 'running' && actx.state !== 'closed') actx.resume().catch(() => {});
   return actx;
 }
 
@@ -663,6 +671,7 @@ async function listInputs() {
 }
 async function openInput() {
   closeInput();
+  audioSession('play-and-record');
   const ctx = audioCtx(), dev = $('rsInput').value;
   const stream = await navigator.mediaDevices.getUserMedia({ audio: {
     deviceId: dev ? { exact: dev } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } });
@@ -678,6 +687,7 @@ function closeInput() {
   const m = mon; mon = null; if (!m) return;
   try { m.src.disconnect(); m.gain.disconnect(); } catch (e) {}
   m.stream.getTracks().forEach(t => t.stop());
+  audioSession('playback');
 }
 function showRecSheet(on) {
   $('recSheet').classList.toggle('hidden', !on); $('rec').setAttribute('aria-expanded', String(on));
@@ -1554,6 +1564,7 @@ $('pTap').onclick = () => {
 async function micChain() {
   const ctx = audioCtx();
   if (!P.stream || P.stream.getAudioTracks().every(t => t.readyState === 'ended')) {
+    audioSession('play-and-record');
     P.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     await ctx.audioWorklet.addModule('js/rec-worklet.js');
     P.chain = null;
@@ -1571,7 +1582,7 @@ function micRelease() {                     // leaving Perform: give the mic bac
   if (P.rec || P.follow) return;
   const ch = P.chain; P.chain = null;
   if (ch) { try { ch.src.disconnect(); ch.gain.disconnect(); } catch (e) {} }
-  if (P.stream) { P.stream.getTracks().forEach(t => t.stop()); P.stream = null; }
+  if (P.stream) { P.stream.getTracks().forEach(t => t.stop()); P.stream = null; audioSession('playback'); }
 }
 async function micOpen() {
   const ctx = audioCtx(), ch = await micChain();
@@ -1854,7 +1865,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-30d';
+const BUILD = '2026-11-30e';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
