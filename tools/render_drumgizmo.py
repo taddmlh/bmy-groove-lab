@@ -146,13 +146,13 @@ def main(kit_dir, program, name, out_dir, n_layers=12):
     sf = {'__vels': np.array(sf_vels, np.int16), '__sr': np.array([kit.sr], np.int32)}
     man['gain'] = round(min(2.0, 1 / lim), 3)          # Groove Lab plays it back up to GeneralUser's level
     for lane, (st, gl, note, inst, nsmp) in pack.items():
-        mono = [a.mean(1) * lim for a in gl]
-        data = np.concatenate(mono); lay, o = [], 0
-        for a in mono:
+        lays = [a * lim for a in gl]                       # stereo (Groove Lab plays the right channel too)
+        data = np.concatenate(lays); lay, o = [], 0
+        for a in lays:
             lay.append([o, len(a)]); o += len(a)
         f = f'{note}-{lane}.wav'
         with wave.open(str(out / f), 'wb') as w:
-            w.setnchannels(1); w.setsampwidth(2); w.setframerate(kit.sr)
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(kit.sr)
             w.writeframes((np.clip(data, -1, 1) * 32767).round().astype('<i2').tobytes())
         man['notes'][lane] = {'note': note, 'file': f, 'layers': lay, 'source': inst,
                               'exclusiveClass': 1 if lane in ('closedHat', 'openHat') else 0}

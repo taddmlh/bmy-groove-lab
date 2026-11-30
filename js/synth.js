@@ -92,7 +92,9 @@ async function fetchKit(ctx, program) {
   await Promise.all(Object.entries(man.notes).map(async ([lane, n]) => {
     const buf = await ctx.decodeAudioData(await (await fetch(base + n.file + '?v=' + KIT_VERSION)).arrayBuffer());
     const data = buf.getChannelData(0), k = buf.sampleRate / man.sr;
-    lanes[lane] = { excl: n.exclusiveClass, layers: n.layers.map(([o, l]) => data.subarray(Math.round(o * k), Math.round((o + l) * k))) };
+    const cut = d => n.layers.map(([o, l]) => d.subarray(Math.round(o * k), Math.round((o + l) * k)));
+    // 2026-11-30: a stereo kit file (Real: Crocell) keeps its right channel
+    lanes[lane] = { excl: n.exclusiveClass, layers: cut(data), layersR: buf.numberOfChannels > 1 ? cut(buf.getChannelData(1)) : null };
   }));
   const kit = { program, name: man.kit, lanes, gain: man.gain || 1 };   // gain: a kit rendered with its own wide dynamics (DrumGizmo)
   loaded.set(program, kit);
@@ -109,7 +111,8 @@ export const kitLoaded = () => !!KIT;
 /** Play one kit sound now (lane icon tap). */
 export function audition(ctx, lane, vel = 'n2') {
   const snd = sound({ lane, voice: LANE_VOICE[lane] || 'shot', vel });
-  const b = ctx.createBuffer(1, snd.data.length, SR); b.getChannelData(0).set(snd.data);
+  const b = ctx.createBuffer(snd.dataR ? 2 : 1, snd.data.length, SR); b.getChannelData(0).set(snd.data);
+  if (snd.dataR) b.getChannelData(1).set(snd.dataR.subarray(0, snd.data.length));
   const n = ctx.createBufferSource(); n.buffer = b;
   const g = ctx.createGain(); g.gain.value = snd.gain; n.connect(g); g.connect(ctx.destination); n.start();
 }
@@ -132,7 +135,7 @@ function sound(e) {
     const gm = SHOT_GM[e.lane];
     const own = !(gm && STD && STD.lanes['gm' + gm]) && KIT.lanes[KIT_LANE[e.lane]];
     const k = (gm && STD && STD.lanes['gm' + gm]) || KIT.lanes[KIT_LANE[e.lane]] || (STD && STD.lanes[KIT_LANE[e.lane]]);
-    if (k) { const li = VELS.indexOf(vel); return { data: k.layers[li < 0 ? 3 : li], gain: trim * (own ? KIT.gain || 1 : 1), excl: k.excl }; }
+    if (k) { const li = VELS.indexOf(vel), ix = li < 0 ? 3 : li; return { data: k.layers[ix], dataR: k.layersR ? k.layersR[ix] : null, gain: trim * (own ? KIT.gain || 1 : 1), excl: k.excl }; }
   }
   return { data: voice(e.voice), gain: (VEL_MIDI[vel] || 82) / 127 * trim, excl: e.voice === 'hat' || e.voice === 'ohat' ? 1 : 0 };
 }
@@ -159,7 +162,7 @@ export function renderRegion(ctx, a, b, items, swing) {
     for (let i = 0; i < n; i++) {
       const j = e.s0 + i; if (j < 0) continue; if (j >= len) break;
       const f = e.excl && n < e.data.length && i > n - FADE ? (n - i) / FADE : 1;
-      const v = e.data[i] * e.gain * f; L[j] += v; R[j] += v;
+      const g = e.gain * f; L[j] += e.data[i] * g; R[j] += (e.dataR ? e.dataR[i] : e.data[i]) * g;
     }
   });
   return buf;
