@@ -68,12 +68,25 @@ class DGKit:
             raise FileNotFoundError('no drumkit XML in ' + kit_dir)
         full = [p for p in xmls if 'full' in p.name.lower()]   # e.g. DRSKit_full.xml over _basic / _minimal
         root = ET.parse((full or sorted(xmls))[0]).getroot()
-        self.sr = int(root.get('samplerate', '48000'))
         self.out_channels = [c.get('name') for c in root.find('channels')]
         self.instruments = {}
         for inst in root.find('instruments'):
             cmap = {m.get('in'): m.get('out') for m in inst.findall('channelmap')}
             self.instruments[inst.get('name')] = (self.dir / inst.get('file'), cmap)
+        self.sr = int(root.get('samplerate') or 0) or self._probe_sr()
+
+    def _probe_sr(self):
+        """No samplerate in the drumkit XML (DRSKit, MuldjordKit3): read it from the first sample file."""
+        name = next(iter(self.instruments))
+        for _, chans in self.samples(name):
+            for f, _c in chans.values():
+                try:
+                    import soundfile as sf
+                    return sf.info(str(f)).samplerate
+                except Exception:
+                    with wave.open(str(f)) as w:
+                        return w.getframerate()
+        return 48000
 
     def samples(self, name):
         """[(power, {out channel: (wav path, file channel)})] for an instrument."""
