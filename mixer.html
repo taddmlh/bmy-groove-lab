@@ -41,7 +41,7 @@ textarea{width:100%;height:120px;background:#000;color:#9fd;border:1px solid var
   <div class="row head"><span>Mic</span><span>Level</span><span></span><span class="pan">Pan</span><span class="panv"></span><span>Ø</span><span>M</span><span>S</span></div>
   <div id="strips"></div>
   <div class="bar">
-    <button id="save">Save mix</button><button id="copy">Copy recipe</button><button id="dl">Download recipe</button><button id="matched">Load matched mix</button><button id="reset">Reset to default</button>
+    <button id="save">Save mix</button><button id="copy">Copy recipe</button><button id="dl">Download recipe</button><button id="crocRecipe">Apply Crocell recipe</button><button id="matched">Load matched mix</button><button id="reset">Reset to default</button>
   </div>
   <div class="note">The recipe is saved on this iPad automatically. When you're happy, tap <b>Copy recipe</b> (or Download) and send it to Claude; the BMY kit is then rendered with your mix.</div>
   <textarea id="recipeOut" readonly></textarea>
@@ -283,6 +283,43 @@ $('groove').onchange = () => { $('bpm').value = G[$('groove').value].bpm; };
 $('kit').onchange = () => loadKit($('kit').value);
 $('glue').onclick = () => { R.master.glue = !R.master.glue; applyMix(); saveRecipe(true); };
 $('master').oninput = () => { R.master.gainDb = +$('master').value; applyMix(); saveRecipe(true); };
+// Crocell's recipe on another kit: Crocell's mic levels (the mix fitted to its own stereo mix), moved across by
+// mic role. Left/right pairs are averaged so the image stays centred; toms map in order, high to floor. Polarity
+// comes from this kit's own fit (a kick or snare pair's polarity depends on how that kit was miked).
+function micRole(n) {
+  const s = n.toLowerCase();
+  if (s.includes('trigger')) return null;
+  if (s.includes('kdrum') || s.includes('kick')) return 'kick';
+  if (s.includes('snare')) return s.includes('bottom') ? 'snareBottom' : 'snareTop';
+  if (s.includes('hihat')) return 'hihat';
+  if (s.includes('ride')) return 'ride';
+  if (s.startsWith('oh')) return 'oh';
+  if (s.startsWith('amb')) return 'amb';
+  if (s.includes('tom')) return 'tom';
+  return null;
+}
+function tomOrder(names) { return names.filter(n => micRole(n) === 'tom').sort((a, b) => (/^f/i.test(a) - /^f/i.test(b)) || a.localeCompare(b, undefined, { numeric: true })); }
+$('crocRecipe').onclick = async () => {
+  try {
+    const cm = await (await fetch('mixer/kits/crocell/matched.mix.json?v=1')).json();
+    let own = {}; try { own = (await (await fetch(`mixer/kits/${kitId}/matched.mix.json?v=1`)).json()).channels || {}; } catch (e) {}
+    const role = {}, toms = tomOrder(Object.keys(cm.channels));
+    for (const [n, c] of Object.entries(cm.channels)) { const r = micRole(n); if (r && r !== 'tom') (role[r] = role[r] || []).push(c.gainDb); }
+    const avg = a => 20 * Math.log10(a.reduce((t, d) => t + Math.pow(10, d / 20), 0) / a.length);
+    for (const r in role) role[r] = avg(role[r]);
+    const mine = tomOrder(man.channels.map(c => c.name));
+    R = defaults(); R.master.glue = true; R.laneTrim = {};
+    for (const ch of man.channels) {
+      const r = micRole(ch.name), c = R.channels[ch.name];
+      if (!r) { c.mute = true; c.gainDb = -60; continue; }
+      if (r === 'tom') { const i = mine.indexOf(ch.name), k = mine.length > 1 ? Math.floor(i * (toms.length - 1) / (mine.length - 1)) : 0; c.gainDb = cm.channels[toms[k]].gainDb; }
+      else c.gainDb = role[r] ?? 0;
+      c.gainDb = Math.round(c.gainDb * 10) / 10; c.mute = false; c.invert = !!(own[ch.name] && own[ch.name].invert);
+    }
+    renderStrips(); setMode('mix'); saveRecipe(true);
+    status(kitId === 'crocell' ? 'Crocell recipe loaded (Glue on).' : `Crocell's recipe applied to ${man.name} by mic role (Glue on). Compare with Crocell stereo mix, or Load matched mix.`);
+  } catch (e) { status('Could not apply the Crocell recipe: ' + e.message); }
+};
 $('matched').onclick = async () => {
   try {
     const m = await (await fetch(`mixer/kits/${kitId}/matched.mix.json?v=1`)).json();
