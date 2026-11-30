@@ -37,7 +37,7 @@ textarea{width:100%;height:120px;background:#000;color:#9fd;border:1px solid var
 <div class="status" id="status">Loading…</div>
 <main>
   <div class="note">Tap a drum to hear it at the chosen velocity. <b>My mix</b> is what BMY will get; compare it with the flat sum (how kits were rendered before) and, for Crocell, the kit makers' own stereo mix.</div>
-  <div class="bar"><select id="padVel"><option>gh</option><option>sf</option><option>n1</option><option selected>n2</option><option>a1</option><option>a2</option></select><div class="pads" id="pads"></div></div>
+  <div class="bar"><select id="padVel"><option>gh</option><option>sf</option><option>n1</option><option selected>n2</option><option>a1</option><option>a2</option></select><button id="cycle" title="Each tap of the same drum plays the next velocity, gh to a2, then starts again">Cycle</button><div class="pads" id="pads"></div></div>
   <div class="row head"><span>Mic</span><span>Level</span><span></span><span class="pan">Pan</span><span class="panv"></span><span>Ø</span><span>M</span><span>S</span></div>
   <div id="strips"></div>
   <div class="bar">
@@ -196,7 +196,16 @@ function renderPads() {
   const el = $('pads'); el.innerHTML = '';
   for (const lane of Object.keys(man.lanes)) {
     const b = document.createElement('button'); b.textContent = lane;
-    b.onclick = () => hit(lane, $('padVel').value, audio().currentTime + 0.01);
+    b.onclick = () => {
+      const sel = $('padVel');
+      if (cycleOn) {                                   // same drum again: next velocity; a new drum starts at gh
+        const i = lastPad === lane ? (VELS.indexOf(sel.value) + 1) % VELS.length : 0;
+        sel.value = VELS[i];
+      }
+      lastPad = lane;
+      hit(lane, sel.value, audio().currentTime + 0.01);
+      b.textContent = `${lane} · ${sel.value}`; clearTimeout(b._t); b._t = setTimeout(() => b.textContent = lane, 900);
+    };
     el.appendChild(b);
   }
 }
@@ -277,6 +286,11 @@ $('reset').onclick = () => { if (!confirm('Reset this kit\'s mix to the default?
 $('copy').onclick = async () => { saveRecipe(true); try { await navigator.clipboard.writeText($('recipeOut').value); status('Recipe copied: paste it to Claude.'); } catch (e) { $('recipeOut').select(); status('Select the recipe text below and copy it.'); } };
 $('dl').onclick = () => { saveRecipe(true); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('recipeOut').value], { type: 'application/json' })); a.download = `${kitId}.mix.json`; a.click(); };
 $('bpm').value = G.rock.bpm;
+let cycleOn = false, lastPad = null;
+try { cycleOn = localStorage.getItem('bmyMixer.cycle') === '1'; } catch (e) {}
+$('cycle').classList.toggle('on', cycleOn);
+$('cycle').onclick = () => { cycleOn = !cycleOn; lastPad = null; $('cycle').classList.toggle('on', cycleOn); try { localStorage.setItem('bmyMixer.cycle', cycleOn ? '1' : '0'); } catch (e) {} };
+$('padVel').onchange = () => { lastPad = null; };
 document.body.addEventListener('touchend', () => audio(), { once: true });
 loadKit('crocell').catch(e => status('Could not load the kit: ' + e.message));
 </script>
