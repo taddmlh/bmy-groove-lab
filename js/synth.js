@@ -81,7 +81,7 @@ const KIT_VERSION = 7;   // bump when kits are re-rendered, so browsers fetch th
 export const KITS = [[0, 'Standard 1'], [1, 'Standard 2'], [2, 'Standard 3'], [8, 'Room'], [16, 'Power'], [24, 'Electronic'],
   [25, '808/909'], [26, 'Dance'], [32, 'Jazz'], [40, 'Brush'], [48, 'Orchestral'], [56, 'SFX'],
   // 2026-11-29: real recorded kits (free, licence-clean SFZ kits via tools/render_sfz_kits.py): candidates for BMY v1's own kits
-  [101, 'Real: Big Rusty'], [102, 'Real: DRS'], [103, 'Real: Muldjord']];
+  [101, 'Real: Big Rusty'], [102, 'Real: DRS'], [103, 'Real: Muldjord'], [104, 'Real: Crocell']];
 const loaded = new Map();     // program -> kit
 let KIT = null, STD = null;   // current kit; Standard 1 (fills lanes a kit doesn't have)
 async function fetchKit(ctx, program) {
@@ -94,7 +94,7 @@ async function fetchKit(ctx, program) {
     const data = buf.getChannelData(0), k = buf.sampleRate / man.sr;
     lanes[lane] = { excl: n.exclusiveClass, layers: n.layers.map(([o, l]) => data.subarray(Math.round(o * k), Math.round((o + l) * k))) };
   }));
-  const kit = { program, name: man.kit, lanes };
+  const kit = { program, name: man.kit, lanes, gain: man.gain || 1 };   // gain: a kit rendered with its own wide dynamics (DrumGizmo)
   loaded.set(program, kit);
   return kit;
 }
@@ -130,8 +130,9 @@ function sound(e) {
   }
   if (KIT) {
     const gm = SHOT_GM[e.lane];
+    const own = !(gm && STD && STD.lanes['gm' + gm]) && KIT.lanes[KIT_LANE[e.lane]];
     const k = (gm && STD && STD.lanes['gm' + gm]) || KIT.lanes[KIT_LANE[e.lane]] || (STD && STD.lanes[KIT_LANE[e.lane]]);
-    if (k) { const li = VELS.indexOf(vel); return { data: k.layers[li < 0 ? 3 : li], gain: trim, excl: k.excl }; }
+    if (k) { const li = VELS.indexOf(vel); return { data: k.layers[li < 0 ? 3 : li], gain: trim * (own ? KIT.gain || 1 : 1), excl: k.excl }; }
   }
   return { data: voice(e.voice), gain: (VEL_MIDI[vel] || 82) / 127 * trim, excl: e.voice === 'hat' || e.voice === 'ohat' ? 1 : 0 };
 }

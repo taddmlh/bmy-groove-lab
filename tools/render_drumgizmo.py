@@ -135,12 +135,13 @@ def main(kit_dir, program, name, out_dir, n_layers=12):
         st = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in sf_vels]
         gl = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in GL_VELS.values()]
         peak = max(peak, max(float(np.abs(a).max()) for a in st + gl))
-        pack[lane] = (st, gl, note, inst)
+        pack[lane] = (st, gl, note, inst, len(smp))
     lim = 0.99 / peak if peak > 0.99 else 1.0
     if lim < 1:
         print(f'limited by {20 * np.log10(lim):.1f} dB to avoid clipping')
     sf = {'__vels': np.array(sf_vels, np.int16), '__sr': np.array([kit.sr], np.int32)}
-    for lane, (st, gl, note, inst) in pack.items():
+    man['gain'] = round(min(2.0, 1 / lim), 3)          # Groove Lab plays it back up to GeneralUser's level
+    for lane, (st, gl, note, inst, nsmp) in pack.items():
         mono = [a.mean(1) * lim for a in gl]
         data = np.concatenate(mono); lay, o = [], 0
         for a in mono:
@@ -153,7 +154,7 @@ def main(kit_dir, program, name, out_dir, n_layers=12):
                               'exclusiveClass': 1 if lane in ('closedHat', 'openHat') else 0}
         for i, a in enumerate(st):
             sf[f'{lane}__{i}'] = (np.clip(a * lim, -1, 1) * 32767).round().astype(np.int16)
-        print(f'  {lane:9s} <- {inst:14s} {len(smp):3d} hits')
+        print(f'  {lane:9s} <- {inst:14s} {nsmp:3d} hits')
     (out / 'kit.json').write_text(json.dumps(man, indent=1))
     np.savez_compressed(Path(out_dir) / f'{program}.layers.npz', **sf)
     print(f'{name}: {len(pack)} lanes -> {out}/ and {program}.layers.npz ({n_layers} stereo layers per lane)')
