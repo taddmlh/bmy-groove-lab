@@ -30,7 +30,7 @@ textarea{width:100%;height:120px;background:#000;color:#9fd;border:1px solid var
   <select id="groove"></select>
   <label>BPM <input id="bpm" type="number" min="50" max="200" value="100" style="width:72px"></label>
   <button id="play" class="play">▶ Play</button>
-  <span class="seg" id="mode"><button data-m="mix" class="on">My mix</button><button data-m="flat">Flat sum</button><button data-m="ref">Kit's stereo mix</button></span>
+  <span class="seg" id="mode"><button data-m="mix" class="on">My mix</button><button data-m="flat">Flat sum</button><button data-m="ref" id="refBtn">Kit's stereo mix</button></span>
   <button id="glue">Glue</button>
   <label>Master <input id="master" type="range" min="-24" max="12" step="0.5" value="0" style="width:110px;vertical-align:middle"></label>
 </header>
@@ -73,6 +73,7 @@ const G = {
 };
 for (const [k, g] of Object.entries(G)) $('groove').add(new Option(g.name, k));
 
+let refLanes = null, refOwn = false;
 let ctx, master, glue, man, kitId, bufs = {}, refBuf = null, strips = {}, chain = {}, mode = 'mix', playing = false, timer = 0;
 const recipeKey = k => 'bmyMixer.' + k;
 const dbToGain = db => db <= -60 ? 0 : Math.pow(10, db / 20);
@@ -114,14 +115,20 @@ async function loadKit(id) {
   await Promise.all(man.channels.filter(ch => ch.file).map(async ch => {
     bufs[ch.name] = await c.decodeAudioData(await (await fetch(base + ch.file + '?v=1')).arrayBuffer());
   }));
-  if (man.reference) {
-    try { refBuf = await c.decodeAudioData(await (await fetch(base + man.reference.file + '?v=2')).arrayBuffer()); }
-    catch (e) { refBuf = null; status('Could not load the kit\'s stereo mix: ' + e.message); }
-  }
+  // Kits without their own stereo mix borrow Crocell's as a general target (different drums, same grooves).
+  refOwn = !!man.reference; refLanes = null;
+  try {
+    if (refOwn) { refBuf = await c.decodeAudioData(await (await fetch(base + man.reference.file + '?v=2')).arrayBuffer()); refLanes = man.lanes; }
+    else {
+      const cm = await (await fetch('mixer/kits/crocell/kit.json?v=1')).json();
+      refBuf = await c.decodeAudioData(await (await fetch('mixer/kits/crocell/' + cm.reference.file + '?v=2')).arrayBuffer()); refLanes = cm.lanes;
+    }
+  } catch (e) { refBuf = null; status('Could not load the stereo mix: ' + e.message); }
+  $('refBtn').textContent = refOwn ? "Kit's stereo mix" : 'Crocell stereo mix';
   document.querySelector('#mode [data-m=ref]').disabled = !refBuf;
   if (!refBuf && mode === 'ref') setMode('mix');
   loadRecipe(); buildChain(); renderStrips(); renderPads(); saveRecipe(true);
-  status(`${man.name}: ${man.channels.length} mics, ${Object.keys(man.lanes).length} drums × 6 velocities.${refBuf ? ' Reference: the kit\'s own stereo mix.' : ''}`);
+  status(`${man.name}: ${man.channels.length} mics, ${Object.keys(man.lanes).length} drums × 6 velocities.${refBuf ? (refOwn ? ' Reference: the kit\'s own stereo mix.' : ' Reference: Crocell\'s stereo mix (a different kit, as a general target).') : ''}`);
 }
 
 function buildChain() {
@@ -198,8 +205,9 @@ function hit(lane, vel, when) {
   const L = man.lanes[lane]; if (!L) return;
   const [off, dur] = L.segs[Math.max(0, VELS.indexOf(vel))];
   if (mode === 'ref') {
-    if (!refBuf) return;
-    const s = ctx.createBufferSource(); s.buffer = refBuf; s.connect(refGainNode()); s.start(when, off, dur); return;
+    const RL = refLanes && (refLanes[lane] || (lane === 'sidestick' ? null : refLanes.snare)); if (!refBuf || !RL) return;
+    const [ro, rd] = RL.segs[Math.max(0, VELS.indexOf(vel))];
+    const s = ctx.createBufferSource(); s.buffer = refBuf; s.connect(refGainNode()); s.start(when, ro, rd); return;
   }
   for (const ch of man.channels) {
     const b = bufs[ch.name], n = chain[ch.name]; if (!b || !n) continue;
@@ -238,8 +246,9 @@ function matchRef() {
   if (!refBuf) return;
   const sr = refBuf.sampleRate, rl = refBuf.getChannelData(0), rr = refBuf.getChannelData(refBuf.numberOfChannels > 1 ? 1 : 0);
   const anySolo = Object.values(strips).some(s => s.solo), ratios = [];
-  for (const L of Object.values(man.lanes)) {
-    const [off, dur] = L.segs[3], i0 = Math.floor(off * sr), n = Math.floor(dur * sr);
+  for (const [lane, L] of Object.entries(man.lanes)) {
+    const RL = refLanes && refLanes[lane]; if (!RL) continue;
+    const [off, dur] = L.segs[3], i0 = Math.floor(off * sr), j0 = Math.floor(RL.segs[3][0] * sr), n = Math.floor(Math.min(dur, RL.segs[3][1]) * sr);
     const mix = new Float32Array(n);
     for (const ch of man.channels) {
       const b = bufs[ch.name], r = R.channels[ch.name]; if (!b) continue;
@@ -248,7 +257,7 @@ function matchRef() {
       for (let i = 0; i < n; i++) mix[i] += g * (d[i0 + i] || 0);
     }
     let em = 0, er = 0;
-    for (let i = 0; i < n; i++) { em += mix[i] * mix[i]; const v = 0.5 * ((rl[i0 + i] || 0) + (rr[i0 + i] || 0)); er += v * v; }
+    for (let i = 0; i < n; i++) { em += mix[i] * mix[i]; const v = 0.5 * ((rl[j0 + i] || 0) + (rr[j0 + i] || 0)); er += v * v; }
     if (em > 0 && er > 0) ratios.push(Math.sqrt(em / er));
   }
   ratios.sort((a, b) => a - b);
@@ -256,7 +265,7 @@ function matchRef() {
   refDb = 20 * Math.log10(k);
   refGainNode().gain.value = k;
 }
-function setMode(m) { mode = m; if (m === 'ref') { matchRef(); status(`Kit's stereo mix, level-matched to your mix (${refDb >= 0 ? '+' : ''}${refDb.toFixed(1)} dB). Your faders don't change it.`); } document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); if (man) applyMix(); }
+function setMode(m) { mode = m; if (m === 'ref') { matchRef(); status(`${refOwn ? "Kit's" : 'Crocell'} stereo mix, level-matched to your mix (${refDb >= 0 ? '+' : ''}${refDb.toFixed(1)} dB). Your faders don't change it.`); } document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); if (man) applyMix(); }
 $('mode').onclick = e => { const m = e.target.dataset && e.target.dataset.m; if (m && !e.target.disabled) setMode(m); };
 $('play').onclick = () => playing ? stop() : play();
 $('groove').onchange = () => { $('bpm').value = G[$('groove').value].bpm; };
