@@ -291,3 +291,38 @@ export function instrumentCheck(hits, spec, opt = {}) {
   if (nt) notes.push(`${nt} "tom" hit(s) heard as conga (too high, or no tom ring)`);
   return { relabel, drop, notes };
 }
+
+/**
+ * Quiet kicks right after a kick (Rosanna, 2026-11-30: the low kick of a 1/16T into the downbeat, 60 ms after the
+ * main kick; no transcriber hears it, and flux-based doubles skip the kick because its ring fakes them). A kick's
+ * ring only decays, so look in the 40-120 Hz level after each kick for a DIP followed by a RISE of 5 dB or more,
+ * 25-150 ms later: a second stroke. Its velocity follows how far below the main kick it peaks.
+ * spec as hiddenPercussion. -> { add: [hit], notes }
+ */
+export function kickReattacks(hits, spec, opt = {}) {
+  const fps = spec.fps || 100, NB = spec.nb;
+  const LOWB = [...Array(NB).keys()].filter(k => spec.freq[k] >= 40 && spec.freq[k] < 120);
+  const lvl = f => { let e = 0; for (const k of LOWB) e += 10 ** spec.data[f * NB + k] - 1; return 20 * Math.log10(e + 1e-9); };
+  const kicks = hits.filter(h => h.cls === 'kick').sort((a, b) => a.time - b.time);
+  const add = [];
+  for (const h of kicks) {
+    const f0 = Math.round(h.time * fps) - spec.f0;
+    if (f0 < 1 || f0 + 16 >= spec.frames) continue;
+    let pf = f0; for (let j = f0 - 1; j <= f0 + 3; j++) if (lvl(j) > lvl(pf)) pf = j;
+    const peak = lvl(pf);
+    let minF = pf, minV = peak, found = null;
+    for (let j = pf + 1; j <= pf + Math.round(0.15 * fps) && j + 1 < spec.frames; j++) {
+      const v = lvl(j);
+      if (v < minV) { minV = v; minF = j; continue; }
+      const rise = v - minV;
+      if (rise >= (opt.rise ?? 5) && v >= lvl(j + 1) && (j - pf) >= Math.round(0.025 * fps) && v > peak - (opt.floor ?? 36)) { found = { f: minF + 1, v }; break; }
+    }
+    if (!found) continue;
+    const t = (found.f + spec.f0) / fps;
+    if (hits.concat(add).some(o => o.cls === 'kick' && Math.abs(o.time - t) < 0.02)) continue;
+    const below = peak - found.v;
+    add.push({ time: t, cls: 'kick', model: 'kick', lane: h.lane || 'kick', vel: below < 8 ? 'n1' : below < 16 ? 'sf' : 'gh',
+               levelDb: (h.levelDb ?? 0) - below, conf: 0, inferred: true });
+  }
+  return { add, notes: add.length ? [`${add.length} quiet kick(s) right after a kick (a re-attack in the kick's ring)`] : [] };
+}

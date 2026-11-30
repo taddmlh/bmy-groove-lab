@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130e';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130e';
-import { detectGrid, barTimes } from './beats.js?b=20261130e';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130e';
-import { buildBank, bankFileName } from './bank.js?b=20261130e';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130e';
-import { oafHits, loadOaf } from './oaf.js?b=20261130e';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130e';
-import { denoise } from './denoise.js?b=20261130e';
-import { playability } from './playable.js?b=20261130e';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130e';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130e';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130e';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130e';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130f';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130f';
+import { detectGrid, barTimes } from './beats.js?b=20261130f';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130f';
+import { buildBank, bankFileName } from './bank.js?b=20261130f';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130f';
+import { oafHits, loadOaf } from './oaf.js?b=20261130f';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130f';
+import { denoise } from './denoise.js?b=20261130f';
+import { playability } from './playable.js?b=20261130f';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130f';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130f';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130f';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130f';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -878,12 +878,14 @@ $('extract').onclick = async () => {
         if (!skipSep) { log(`Separated ${a.toFixed(1)}–${b.toFixed(1)} s in ${((performance.now() - t) / 1000).toFixed(1)} s`); try { localStorage.removeItem('bmyGLSepFail'); } catch (e) {} }
         S.drumBuf.getChannelData(0).set(d.left, s0); S.drumBuf.getChannelData(1).set(d.right, s0);
         for (let i = 0; i < d.left.length; i++) S.drumMono[s0 + i] = 0.5 * (d.left[i] + d.right[i]);
-        S.extracted.push([a, b]); done += b - a;
+        S.extracted = mergeRegions(S.extracted.concat([[a, b]])); done += b - a;   // overlapping regions merged (old ±1 s + new ±1 bar)
         redraw();
         status('Finding hits…', 0.86 + 0.1 * done / total); await yieldUI();
         await transcribeRegion(o, a, b);
       }
     } else {                                  // Re-transcribe: run the drum transcriber again on the drums we already have
+      S.extracted = mergeRegions(S.extracted);
+      S.flux = (S.flux || []).filter(r => S.extracted.some(([a, b]) => Math.abs(a - r.a) < 1e-6 && Math.abs(b - r.b) < 1e-6));
       for (const [a, b] of S.extracted) { status(`Finding hits ${a.toFixed(1)}–${b.toFixed(1)} s…`); await yieldUI(); await transcribeRegion(o, a, b); }
     }
     buildPatterns(!todo.length);
@@ -898,6 +900,15 @@ $('extract').onclick = async () => {
 const FLUX_BANDS = Object.fromEntries(Object.entries({ kick: [30, 150], snare: [150, 5000], tom: [60, 600], hihat: [5000, 16000], cymbal: [3000, 16000] })
   .map(([k, [lo, hi]]) => [k, [...Array(NBANDS).keys()].filter(i => BAND_FREQ[i] >= lo && BAND_FREQ[i] < hi)]));
 /** Second strokes of doubles: a clear level jump on the same drum 0.3-0.7 step after a hit. */
+/** [[a, b]...] sorted, with overlapping or touching regions merged. */
+function mergeRegions(rs) {
+  const out = [];
+  for (const [a, b] of [...rs].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1] + 0.01) last[1] = Math.max(last[1], b); else out.push([a, b]);
+  }
+  return out;
+}
 function doubleStrokes(bars) {
   const out = [];
   for (const h of S.hits) {
@@ -970,7 +981,8 @@ async function transcribeRegion(o, a, b) {
   // hat-band level per frame (dB, for the timekeeper's crash-or-hat test)
   const hatDb = new Float32Array(spec.frames), hb = FLUX_BANDS.hihat;
   for (let f = 0; f < spec.frames; f++) { let e = 0; for (const k of hb) e += 10 ** spec.data[f * NBANDS + k] - 1; hatDb[f] = 20 * Math.log10(e + 1e-9); }
-  S.flux = (S.flux || []).filter(r => r.a !== a).concat([{ a, b, f0: Math.round(s0 / SR * FPS), frames: spec.frames, data: flux, hatDb, spec: spec.data }]);
+  S.flux = (S.flux || []).filter(r => r.b <= a + 1e-6 || r.a >= b - 1e-6).concat(   // a record per region, none overlapping
+    [{ a, b, f0: Math.round(s0 / SR * FPS), frames: spec.frames, data: flux, hatDb, spec: spec.data }]);
   S.hits = S.hits.filter(h => h.time < a || h.time >= b).concat(hits).sort((x, y) => x.time - y.time);
   log(`Hits in ${a.toFixed(1)}–${b.toFixed(1)} s: ${countBy(hits)}`);
 }
@@ -1865,7 +1877,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-30e';
+const BUILD = '2026-11-30f';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
