@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>BMY Kit Mixer</title>
+<style>
+:root{--bg:#0c0f12;--panel:#151a20;--line:#2a323c;--txt:#e8edf2;--dim:#8c99a6;--acc:#f0a830;--blue:#5cc0f0;--red:#e5534b}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font:15px -apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:17px;margin:0 8px 0 0}
+select,button,input[type=number]{font:inherit;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 12px}
+button.on{background:var(--acc);color:#111;border-color:var(--acc)}button.play{background:var(--acc);color:#111;font-weight:600;min-width:86px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}.seg button:last-child{border-right:0}
+main{padding:10px 12px 40px;max-width:1100px}
+.pads{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}.pads button{padding:10px 12px}
+.row{display:grid;grid-template-columns:120px 1fr 64px 1fr 44px 44px 44px 44px;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}
+.row.head{color:var(--dim);font-size:12px;border-bottom:1px solid var(--line)}
+.row .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .val{color:var(--dim);font-variant-numeric:tabular-nums;text-align:right;font-size:13px}
+.row button{padding:6px 0;width:44px}.row.muted .nm{opacity:.4}.row .hit{display:inline-block;width:8px;height:8px;border-radius:50%;background:#333;margin-left:6px;vertical-align:middle}.row .hit.flash{background:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.note{color:var(--dim);font-size:13px;margin:6px 0}.status{color:var(--dim);font-size:13px;padding:4px 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+textarea{width:100%;height:120px;background:#000;color:#9fd;border:1px solid var(--line);border-radius:8px;font:12px ui-monospace,monospace;padding:8px}
+@media (max-width:760px){.row{grid-template-columns:90px 1fr 54px 44px 40px 40px}.row .pan,.row .panv{display:none}}
+</style></head>
+<body>
+<header>
+  <h1>BMY Kit Mixer</h1>
+  <select id="kit"><option value="crocell">Crocell</option><option value="drs">DRS</option><option value="muldjord">Muldjord</option></select>
+  <select id="groove"></select>
+  <label>BPM <input id="bpm" type="number" min="50" max="200" value="100" style="width:72px"></label>
+  <button id="play" class="play">▶ Play</button>
+  <span class="seg" id="mode"><button data-m="mix" class="on">My mix</button><button data-m="flat">Flat sum</button><button data-m="ref">Kit's stereo mix</button></span>
+  <button id="glue">Glue</button>
+  <label>Master <input id="master" type="range" min="-24" max="12" step="0.5" value="0" style="width:110px;vertical-align:middle"></label>
+</header>
+<div class="status" id="status">Loading…</div>
+<main>
+  <div class="note">Tap a drum to hear it at the chosen velocity. <b>My mix</b> is what BMY will get; compare it with the flat sum (how kits were rendered before) and, for Crocell, the kit makers' own stereo mix.</div>
+  <div class="bar"><select id="padVel"><option>gh</option><option>sf</option><option>n1</option><option selected>n2</option><option>a1</option><option>a2</option></select><div class="pads" id="pads"></div></div>
+  <div class="row head"><span>Mic</span><span>Level</span><span></span><span class="pan">Pan</span><span class="panv"></span><span>Ø</span><span>M</span><span>S</span></div>
+  <div id="strips"></div>
+  <div class="bar">
+    <button id="save">Save mix</button><button id="copy">Copy recipe</button><button id="dl">Download recipe</button><button id="reset">Reset to default</button>
+  </div>
+  <div class="note">The recipe is saved on this iPad automatically. When you're happy, tap <b>Copy recipe</b> (or Download) and send it to Claude; the BMY kit is then rendered with your mix.</div>
+  <textarea id="recipeOut" readonly></textarea>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const VELS = ['gh', 'sf', 'n1', 'n2', 'a1', 'a2'];
+// Demo grooves: 16 steps per bar, [lane, step, vel]; bars repeat, the last bar of the loop is the fill.
+const G = {
+  rock: { name: 'Rock 8ths', bpm: 104, swing: 0, bars: [
+    [['kick', 0, 'a1'], ['kick', 7, 'n1'], ['kick', 8, 'a1'], ['snare', 4, 'a1'], ['snare', 12, 'a1'], ...[0, 2, 4, 6, 8, 10, 12, 14].map(s => ['closedHat', s, s % 4 ? 'n1' : 'n2'])],
+    null, null,
+    [['kick', 0, 'a1'], ['kick', 8, 'a1'], ['snare', 4, 'a1'], ...[0, 2, 4, 6].map(s => ['closedHat', s, 'n1']),
+     ['snare', 8, 'n2'], ['snare', 9, 'n1'], ['tomHigh', 10, 'n2'], ['tomHigh', 11, 'n1'], ['tomMid', 12, 'n2'], ['tomMid', 13, 'n1'], ['tomFloor', 14, 'a1'], ['tomFloor', 15, 'n2']]],
+    end: [['crash', 0, 'a2'], ['kick', 0, 'a2']] },
+  funk: { name: 'Funk 16ths + ghosts', bpm: 96, swing: 0, bars: [
+    [['kick', 0, 'a1'], ['kick', 3, 'n2'], ['kick', 10, 'n2'], ['snare', 4, 'a2'], ['snare', 12, 'a2'], ['snare', 7, 'gh'], ['snare', 9, 'gh'], ['snare', 14, 'gh'], ['snare', 15, 'sf'],
+     ...[...Array(16).keys()].map(s => ['closedHat', s, s % 4 === 0 ? 'n2' : s % 2 ? 'sf' : 'n1']), ['openHat', 14, 'n2']],
+    null, null, null] },
+  shuffle: { name: 'Half-time shuffle', bpm: 86, swing: 0.75, bars: [
+    [['kick', 0, 'a1'], ['kick', 7, 'n1'], ['kick', 15, 'n2'], ['snare', 8, 'a2'], ['snare', 2, 'gh'], ['snare', 5, 'gh'], ['snare', 10, 'gh'], ['snare', 13, 'gh'],
+     ...[0, 3, 4, 7, 8, 11, 12, 15].map(s => ['closedHat', s, s % 4 === 0 ? 'n2' : 'n1'])],
+    null, null, null] },
+  ballad: { name: 'Ballad: ride + cross-stick', bpm: 72, swing: 0, bars: [
+    [['kick', 0, 'n2'], ['kick', 8, 'n2'], ['kick', 10, 'n1'], ['sidestick', 4, 'n2'], ['sidestick', 12, 'n2'], ...[0, 2, 4, 6, 8, 10, 12, 14].map(s => ['ride', s, s % 4 ? 'n1' : 'n2']), ['closedHat', 4, 'sf'], ['closedHat', 12, 'sf']],
+    null, null,
+    [['kick', 0, 'n2'], ['sidestick', 4, 'n2'], ...[0, 2, 4, 6].map(s => ['ride', s, 'n1']), ['snare', 8, 'n1'], ['snare', 10, 'n2'], ['tomFloor', 12, 'n2'], ['tomFloor', 14, 'a1']]],
+    end: [['crash', 0, 'a1'], ['kick', 0, 'a1']] },
+};
+for (const [k, g] of Object.entries(G)) $('groove').add(new Option(g.name, k));
+
+let ctx, master, glue, man, kitId, bufs = {}, refBuf = null, strips = {}, chain = {}, mode = 'mix', playing = false, timer = 0;
+const recipeKey = k => 'bmyMixer.' + k;
+const dbToGain = db => db <= -60 ? 0 : Math.pow(10, db / 20);
+
+function audio() {
+  if (!ctx) {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    ctx = new AudioContext({ sampleRate: 48000 });
+    glue = ctx.createDynamicsCompressor(); glue.threshold.value = -18; glue.ratio.value = 3; glue.attack.value = 0.01; glue.release.value = 0.15; glue.knee.value = 6;
+    master = ctx.createGain(); master.connect(ctx.destination);
+  }
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing) stop(); });
+
+function defaults() {
+  const r = { kit: kitId, version: 1, channels: {}, master: { glue: false, gainDb: 0 } };
+  for (const c of man.channels) r.channels[c.name] = { gainDb: c.pan === null || !c.file ? -60 : 0, pan: c.pan ?? 0, invert: false, mute: c.pan === null || !c.file };
+  return r;
+}
+let R;
+function loadRecipe() {
+  R = defaults();
+  try { const s = JSON.parse(localStorage.getItem(recipeKey(kitId)) || 'null'); if (s && s.kit === kitId) { Object.assign(R.master, s.master || {}); for (const n in R.channels) Object.assign(R.channels[n], (s.channels || {})[n] || {}); } } catch (e) {}
+}
+function saveRecipe(silent) {
+  try { localStorage.setItem(recipeKey(kitId), JSON.stringify(R)); } catch (e) {}
+  $('recipeOut').value = JSON.stringify(R, null, 1);
+  if (!silent) status('Mix saved on this device.');
+}
+function status(t) { $('status').textContent = t; }
+
+async function loadKit(id) {
+  stop(); kitId = id; status('Loading ' + id + '…');
+  const base = `mixer/kits/${id}/`;
+  man = await (await fetch(base + 'kit.json?v=1')).json();
+  const c = audio(); bufs = {}; refBuf = null;
+  await Promise.all(man.channels.filter(ch => ch.file).map(async ch => {
+    bufs[ch.name] = await c.decodeAudioData(await (await fetch(base + ch.file + '?v=1')).arrayBuffer());
+  }));
+  if (man.reference) refBuf = await c.decodeAudioData(await (await fetch(base + man.reference.file + '?v=1')).arrayBuffer());
+  document.querySelector('#mode [data-m=ref]').disabled = !refBuf;
+  if (!refBuf && mode === 'ref') setMode('mix');
+  loadRecipe(); buildChain(); renderStrips(); renderPads(); saveRecipe(true);
+  status(`${man.name}: ${man.channels.length} mics, ${Object.keys(man.lanes).length} drums × 6 velocities.${refBuf ? ' Reference: the kit\'s own stereo mix.' : ''}`);
+}
+
+function buildChain() {
+  for (const k in chain) { try { chain[k].g.disconnect(); chain[k].p.disconnect(); } catch (e) {} }
+  chain = {};
+  const c = audio();
+  for (const ch of man.channels) {
+    const g = c.createGain(), p = c.createStereoPanner();
+    g.connect(p); p.connect(bus());
+    chain[ch.name] = { g, p };
+  }
+  applyMix();
+}
+let busNode;
+function bus() {
+  if (!busNode) { busNode = ctx.createGain(); }
+  busNode.disconnect(); glue.disconnect();
+  if (R.master.glue) { busNode.connect(glue); glue.connect(master); } else busNode.connect(master);
+  return busNode;
+}
+function applyMix() {
+  const anySolo = Object.values(strips).some(s => s.solo);
+  for (const ch of man.channels) {
+    const n = chain[ch.name]; if (!n) continue;
+    const r = R.channels[ch.name];
+    let gain, pan;
+    if (mode === 'flat') { gain = ch.file && ch.pan !== null ? 1 : 0; pan = 0; }
+    else { const on = !r.mute && (!anySolo || (strips[ch.name] && strips[ch.name].solo)); gain = on ? dbToGain(r.gainDb) * (r.invert ? -1 : 1) : 0; pan = r.pan; }
+    n.g.gain.setTargetAtTime(gain, ctx.currentTime, 0.01); n.p.pan.setTargetAtTime(pan, ctx.currentTime, 0.01);
+  }
+  master.gain.setTargetAtTime(dbToGain(R.master.gainDb) * (mode === 'flat' ? 0.35 : 1), ctx.currentTime, 0.01);
+  bus();
+  $('glue').classList.toggle('on', !!R.master.glue); $('master').value = R.master.gainDb;
+}
+
+function renderStrips() {
+  const el = $('strips'); el.innerHTML = ''; strips = {};
+  for (const ch of man.channels) {
+    const r = R.channels[ch.name];
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<span class="nm">${ch.name}<span class="hit"></span></span>
+      <input type="range" min="-60" max="12" step="0.5" value="${r.gainDb}"><span class="val"></span>
+      <input class="pan" type="range" min="-1" max="1" step="0.05" value="${r.pan}"><span class="val panv"></span>
+      <button title="Polarity">Ø</button><button>M</button><button>S</button>`;
+    const [gain, pan] = row.querySelectorAll('input'), [gv, pv] = row.querySelectorAll('.val'), [inv, mute, solo] = row.querySelectorAll('button');
+    const show = () => {
+      gv.textContent = r.gainDb <= -60 ? '−∞' : (r.gainDb > 0 ? '+' : '') + r.gainDb.toFixed(1);
+      pv.textContent = Math.abs(r.pan) < 0.03 ? 'C' : (r.pan < 0 ? 'L' : 'R') + Math.round(Math.abs(r.pan) * 100);
+      inv.classList.toggle('on', r.invert); mute.classList.toggle('on', r.mute); solo.classList.toggle('on', !!strips[ch.name].solo);
+      row.classList.toggle('muted', r.mute || !ch.file);
+    };
+    strips[ch.name] = { row, solo: false, hit: row.querySelector('.hit') };
+    gain.oninput = () => { r.gainDb = +gain.value; show(); applyMix(); saveRecipe(true); };
+    pan.oninput = () => { r.pan = +pan.value; show(); applyMix(); saveRecipe(true); };
+    gain.ondblclick = () => { r.gainDb = 0; gain.value = 0; show(); applyMix(); saveRecipe(true); };
+    pan.ondblclick = () => { r.pan = 0; pan.value = 0; show(); applyMix(); saveRecipe(true); };
+    inv.onclick = () => { r.invert = !r.invert; show(); applyMix(); saveRecipe(true); };
+    mute.onclick = () => { r.mute = !r.mute; show(); applyMix(); saveRecipe(true); };
+    solo.onclick = () => { strips[ch.name].solo = !strips[ch.name].solo; show(); applyMix(); };
+    if (!ch.file) { gain.disabled = pan.disabled = true; }
+    el.appendChild(row); show();
+  }
+}
+function renderPads() {
+  const el = $('pads'); el.innerHTML = '';
+  for (const lane of Object.keys(man.lanes)) {
+    const b = document.createElement('button'); b.textContent = lane;
+    b.onclick = () => hit(lane, $('padVel').value, audio().currentTime + 0.01);
+    el.appendChild(b);
+  }
+}
+
+function hit(lane, vel, when) {
+  const L = man.lanes[lane]; if (!L) return;
+  const [off, dur] = L.segs[Math.max(0, VELS.indexOf(vel))];
+  if (mode === 'ref') {
+    if (!refBuf) return;
+    const s = ctx.createBufferSource(); s.buffer = refBuf; s.connect(master); s.start(when, off, dur); return;
+  }
+  for (const ch of man.channels) {
+    const b = bufs[ch.name], n = chain[ch.name]; if (!b || !n) continue;
+    const s = ctx.createBufferSource(); s.buffer = b; s.connect(n.g); s.start(when, off, dur);
+  }
+  for (const ch of man.channels) {                    // a light on each mic that plays a part of this drum
+    const st = strips[ch.name]; if (st) { setTimeout(() => { st.hit.classList.add('flash'); setTimeout(() => st.hit.classList.remove('flash'), 90); }, Math.max(0, (when - ctx.currentTime) * 1000)); }
+  }
+}
+
+// ---- groove playback: a short look-ahead scheduler
+let next = 0, stepIdx = 0;
+function play() {
+  const c = audio(); const g = G[$('groove').value];
+  playing = true; $('play').textContent = '■ Stop'; next = c.currentTime + 0.08; stepIdx = 0;
+  timer = setInterval(tick, 25); tick();
+}
+function stop() { playing = false; clearInterval(timer); $('play').textContent = '▶ Play'; }
+function tick() {
+  const g = G[$('groove').value], bpm = +$('bpm').value || g.bpm, sp = 60 / bpm / 4;
+  const bars = g.bars.map((b, i) => b || g.bars[0]);
+  while (next < ctx.currentTime + 0.12) {
+    const bar = Math.floor(stepIdx / 16) % bars.length, st = stepIdx % 16;
+    const sw = g.swing && st % 2 === 1 ? sp * g.swing / 3 : 0;
+    for (const [lane, s, v] of bars[bar]) if (s === st) hit(lane, v, next + sw);
+    if (g.end && st === 0 && bar === 0 && stepIdx > 0) for (const [lane, , v] of g.end) hit(lane, v, next);
+    next += sp; stepIdx++;
+  }
+}
+
+function setMode(m) { mode = m; document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); if (man) applyMix(); }
+$('mode').onclick = e => { const m = e.target.dataset && e.target.dataset.m; if (m && !e.target.disabled) setMode(m); };
+$('play').onclick = () => playing ? stop() : play();
+$('groove').onchange = () => { $('bpm').value = G[$('groove').value].bpm; };
+$('kit').onchange = () => loadKit($('kit').value);
+$('glue').onclick = () => { R.master.glue = !R.master.glue; applyMix(); saveRecipe(true); };
+$('master').oninput = () => { R.master.gainDb = +$('master').value; applyMix(); saveRecipe(true); };
+$('save').onclick = () => saveRecipe(false);
+$('reset').onclick = () => { if (!confirm('Reset this kit\'s mix to the default?')) return; localStorage.removeItem(recipeKey(kitId)); loadRecipe(); renderStrips(); applyMix(); saveRecipe(true); };
+$('copy').onclick = async () => { saveRecipe(true); try { await navigator.clipboard.writeText($('recipeOut').value); status('Recipe copied: paste it to Claude.'); } catch (e) { $('recipeOut').select(); status('Select the recipe text below and copy it.'); } };
+$('dl').onclick = () => { saveRecipe(true); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('recipeOut').value], { type: 'application/json' })); a.download = `${kitId}.mix.json`; a.click(); };
+$('bpm').value = G.rock.bpm;
+document.body.addEventListener('touchend', () => audio(), { once: true });
+loadKit('crocell').catch(e => status('Could not load the kit: ' + e.message));
+</script>
+</body></html>
