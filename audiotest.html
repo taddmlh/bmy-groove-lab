@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Groove Lab audio test</title>
+<style>body{font:16px -apple-system,system-ui,sans-serif;background:#111;color:#eee;padding:20px;max-width:640px}
+button{font:inherit;padding:14px 18px;margin:6px 0;width:100%;border-radius:10px;border:1px solid #444;background:#222;color:#eee}
+pre{background:#000;padding:10px;border-radius:8px;white-space:pre-wrap;font-size:13px}</style></head>
+<body>
+<h2>Audio test</h2>
+<p>With the earphones connected, tap each button and note which ones you hear. (2026-11-30: Bluetooth silent in Groove Lab.)</p>
+<button id="a">1. Beep: device sample rate (default)</button>
+<button id="b">2. Beep: 44.1 kHz context (what Groove Lab uses)</button>
+<button id="c">3. Beep: 44.1 kHz context + audio session "playback"</button>
+<button id="d">4. Beep: device rate + audio session "playback"</button>
+<button id="e">5. Beep: HTML audio element (not Web Audio)</button>
+<pre id="log"></pre>
+<script>
+const L = m => { document.getElementById('log').textContent += m + '\n'; };
+L('audioSession: ' + (navigator.audioSession ? navigator.audioSession.type : 'not supported') + '   UA: ' + navigator.userAgent);
+const ctxs = {};
+function beep(key, opts, session) {
+  try { if (session && navigator.audioSession) navigator.audioSession.type = session; } catch (e) { L('session error ' + e); }
+  let ctx = ctxs[key];
+  if (!ctx) { ctx = ctxs[key] = new AudioContext(opts || {}); ctx.onstatechange = () => L(`${key}: ${ctx.state}`); }
+  ctx.resume().then(() => {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 660; g.gain.value = 0.3;
+    o.connect(g); g.connect(ctx.destination); const t = ctx.currentTime + 0.05; o.start(t); o.stop(t + 0.4);
+    L(`${key}: played at ${ctx.sampleRate} Hz, state ${ctx.state}, session ${navigator.audioSession ? navigator.audioSession.type : '-'}`);
+  });
+}
+document.getElementById('a').onclick = () => beep('1 default', null);
+document.getElementById('b').onclick = () => beep('2 44.1k', { sampleRate: 44100 });
+document.getElementById('c').onclick = () => beep('3 44.1k+playback', { sampleRate: 44100 }, 'playback');
+document.getElementById('d').onclick = () => beep('4 default+playback', null, 'playback');
+document.getElementById('e').onclick = () => {
+  const sr = 44100, n = sr * 0.4, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(2 * Math.PI * 660 * i / sr) * 9000, true);
+  new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))).play().then(() => L('5 audio element: played'), e => L('5 audio element error ' + e));
+};
+</script>
+</body></html>
