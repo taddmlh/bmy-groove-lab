@@ -114,7 +114,7 @@ def trim(a, lane, sr):
     return a
 
 
-def main(kit_dir, program, name, out_dir, n_layers=12):
+def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural'):
     kit = DGKit(kit_dir)
     out = Path(out_dir) / str(program)
     out.mkdir(parents=True, exist_ok=True)
@@ -132,9 +132,15 @@ def main(kit_dir, program, name, out_dir, n_layers=12):
     man = {'kit': f'{name} (DrumGizmo, CC BY 4.0), its own stereo mix, rendered by tools/render_drumgizmo.py',
            'sr': kit.sr, 'velocities': GL_VELS, 'notes': {}, 'licence': 'CC-BY-4.0', 'author': 'DrumGizmo'}
     pack, peak = {}, 0.0
-    for lane, (inst, note, smp) in lanes.items():
+    # balance: 'natural' (default) keeps the kit's own balance between drums, one gain for the whole kit (set by the
+    # snare). Matching every drum to Standard 1 pulled Crocell's kick down ~11 dB against the snare and left it thin
+    # (Matt, 2026-11-30). 'match' = every drum's n2 at Standard 1's loudness, as the SFZ kits are rendered.
+    def n2_gain(lane, inst, smp):
         n2 = kit.render(inst, pick(smp, GL_VELS['n2']))[:, :2].mean(1)
-        g = REF_N2_RMS[lane] / (float(np.sqrt(np.mean(n2[:int(0.15 * kit.sr)] ** 2))) + 1e-9)
+        return REF_N2_RMS[lane] / (float(np.sqrt(np.mean(n2[:int(0.15 * kit.sr)] ** 2))) + 1e-9)
+    g_kit = n2_gain('snare', *[lanes['snare'][0], lanes['snare'][2]])
+    for lane, (inst, note, smp) in lanes.items():
+        g = g_kit if balance == 'natural' else n2_gain(lane, inst, smp)
         st = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in sf_vels]
         gl = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in GL_VELS.values()]
         peak = max(peak, max(float(np.abs(a).max()) for a in st + gl))
@@ -144,7 +150,8 @@ def main(kit_dir, program, name, out_dir, n_layers=12):
     if lim < 1:
         print(f'limited by {20 * np.log10(lim):.1f} dB to avoid clipping')
     sf = {'__vels': np.array(sf_vels, np.int16), '__sr': np.array([kit.sr], np.int32)}
-    man['gain'] = round(min(2.0, 1 / lim), 3)          # Groove Lab plays it back up to GeneralUser's level
+    man['gain'] = round(min(2.0, 1 / lim), 3)
+    man['balance'] = balance          # Groove Lab plays it back up to GeneralUser's level
     for lane, (st, gl, note, inst, nsmp) in pack.items():
         lays = [a * lim for a in gl]                       # stereo (Groove Lab plays the right channel too)
         data = np.concatenate(lays); lay, o = [], 0
@@ -169,4 +176,7 @@ if __name__ == '__main__':
     n = 12
     if '--layers' in a:
         i = a.index('--layers'); n = int(a[i + 1]); del a[i:i + 2]
-    main(a[0], int(a[1]), a[2], a[3], n)
+    bal = 'natural'
+    if '--balance' in a:
+        i = a.index('--balance'); bal = a[i + 1]; del a[i:i + 2]
+    main(a[0], int(a[1]), a[2], a[3], n, bal)
