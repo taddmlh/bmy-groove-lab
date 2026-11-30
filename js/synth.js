@@ -1,5 +1,5 @@
 // Tiny drum synth for auditioning a BMY-style pattern (not a kit: just enough to check timing).
-import { VEL_MIDI } from './transcribe.js?b=20261130b';
+import { VEL_MIDI } from './transcribe.js?b=20261130c';
 const SR = 44100;
 
 const voices = {};
@@ -82,15 +82,17 @@ export const KITS = [[0, 'Standard 1'], [1, 'Standard 2'], [2, 'Standard 3'], [8
   [25, '808/909'], [26, 'Dance'], [32, 'Jazz'], [40, 'Brush'], [48, 'Orchestral'], [56, 'SFX'],
   // 2026-11-29: real recorded kits (free, licence-clean SFZ kits via tools/render_sfz_kits.py): candidates for BMY v1's own kits
   [101, 'Real: Big Rusty'], [102, 'Real: DRS'], [103, 'Real: Muldjord'], [104, 'Real: Crocell']];
+const KIT_REV = { 104: 2 };   // per-kit re-render count (104 rev 2: stereo, 2026-11-30)
 const loaded = new Map();     // program -> kit
 let KIT = null, STD = null;   // current kit; Standard 1 (fills lanes a kit doesn't have)
 async function fetchKit(ctx, program) {
   if (loaded.has(program)) return loaded.get(program);
   const base = program ? `kit/${program}/` : 'kit/';
-  const man = await (await fetch(base + 'kit.json?v=' + KIT_VERSION)).json();
+  const ver = KIT_VERSION + (KIT_REV[program] ? '.' + KIT_REV[program] : '');   // a re-rendered kit refetches alone
+  const man = await (await fetch(base + 'kit.json?v=' + ver)).json();
   const lanes = {};
   await Promise.all(Object.entries(man.notes).map(async ([lane, n]) => {
-    const buf = await ctx.decodeAudioData(await (await fetch(base + n.file + '?v=' + KIT_VERSION)).arrayBuffer());
+    const buf = await ctx.decodeAudioData(await (await fetch(base + n.file + '?v=' + ver)).arrayBuffer());
     const data = buf.getChannelData(0), k = buf.sampleRate / man.sr;
     const cut = d => n.layers.map(([o, l]) => d.subarray(Math.round(o * k), Math.round((o + l) * k)));
     // 2026-11-30: a stereo kit file (Real: Crocell) keeps its right channel
