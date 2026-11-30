@@ -17,12 +17,14 @@ from pathlib import Path
 import numpy as np
 
 # BMY lane -> DrumGizmo instrument name candidates (first found wins), and the GM note Groove Lab files use
-LANES = {
-    'kick': (['KDrumR', 'KDrumL', 'Kick', 'KDrum'], 36), 'sidestick': (['SnareRim', 'SnareSideStick'], 37),
+LANES = {   # CrocellKit / DRSKit / MuldjordKit3 instrument names
+    'kick': (['KDrumR', 'KdrumR', 'Kdrum_with_contact', 'KDrumL', 'KdrumL', 'Kick', 'KDrum'], 36),
+    'sidestick': (['SnareRim', 'Snare_rim', 'SnareSideStick'], 37),
     'snare': (['Snare'], 38), 'snareAlt': (['SnareRimShot', 'Snare'], 40),
-    'closedHat': (['HihatClosed', 'HihatClosedNoPedal'], 42), 'openHat': (['HihatOpen', 'HihatSemiOpen'], 46),
-    'tomHigh': (['Tom1'], 48), 'tomMid': (['Tom2'], 47), 'tomFloor': (['FTom1', 'FTom2'], 43),
-    'crash': (['CrashL', 'CrashR', 'Crash'], 49), 'ride': (['RideR', 'Ride'], 51),
+    'closedHat': (['HihatClosed', 'Hihat_closed', 'HihatClosedNoPedal'], 42),
+    'openHat': (['HihatOpen', 'Hihat_open', 'HihatSemiOpen'], 46),
+    'tomHigh': (['Tom1'], 48), 'tomMid': (['Tom2'], 47), 'tomFloor': (['FTom1', 'Tom3', 'FTom2'], 43),
+    'crash': (['CrashL', 'Crash_left_tip', 'CrashR', 'Crash'], 49), 'ride': (['RideR', 'Ride_tip', 'RideL', 'Ride'], 51),
 }
 GL_VELS = {'gh': 28, 'sf': 46, 'n1': 66, 'n2': 82, 'a1': 102, 'a2': 116}
 MAX_SEC = {'crash': 4.0, 'ride': 3.0, 'openHat': 2.0}
@@ -36,6 +38,12 @@ THR = 10 ** (-66 / 20)
 
 
 def read_wav(path):
+    try:                                                   # float / extensible WAVs (DRSKit) need soundfile
+        import soundfile as sf
+        x, sr = sf.read(str(path), dtype='float32', always_2d=True)
+        return x, sr
+    except ImportError:
+        pass
     with wave.open(str(path)) as w:
         ch, sw, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
         raw = w.readframes(n)
@@ -58,7 +66,8 @@ class DGKit:
         xmls = [p for p in self.dir.glob('*.xml') if ET.parse(p).getroot().tag == 'drumkit']
         if not xmls:
             raise FileNotFoundError('no drumkit XML in ' + kit_dir)
-        root = ET.parse(xmls[0]).getroot()
+        full = [p for p in xmls if 'full' in p.name.lower()]   # e.g. DRSKit_full.xml over _basic / _minimal
+        root = ET.parse((full or sorted(xmls))[0]).getroot()
         self.sr = int(root.get('samplerate', '48000'))
         self.out_channels = [c.get('name') for c in root.find('channels')]
         self.instruments = {}
