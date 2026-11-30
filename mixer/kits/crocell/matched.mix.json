@@ -1,0 +1,102 @@
+{
+ "kit": "crocell",
+ "version": 1,
+ "matchedTo": "CrocellKit_Stereo_MIX",
+ "channels": {
+  "AmbLeft": {
+   "gainDb": -11.1,
+   "pan": -0.75,
+   "invert": false,
+   "mute": false
+  },
+  "AmbRight": {
+   "gainDb": -14.0,
+   "pan": 0.75,
+   "invert": false,
+   "mute": false
+  },
+  "OHLeft": {
+   "gainDb": -16.3,
+   "pan": -0.75,
+   "invert": false,
+   "mute": false
+  },
+  "OHRight": {
+   "gainDb": -20.5,
+   "pan": 0.75,
+   "invert": false,
+   "mute": false
+  },
+  "OHCenter": {
+   "gainDb": -15.3,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "Hihat": {
+   "gainDb": -18.3,
+   "pan": -0.4,
+   "invert": false,
+   "mute": false
+  },
+  "Ride": {
+   "gainDb": -13.6,
+   "pan": 0.45,
+   "invert": false,
+   "mute": false
+  },
+  "SnareTop": {
+   "gainDb": -10.3,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "SnareBottom": {
+   "gainDb": -4.2,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "Tom1": {
+   "gainDb": -10.5,
+   "pan": -0.2,
+   "invert": false,
+   "mute": false
+  },
+  "Tom2": {
+   "gainDb": -7.5,
+   "pan": 0.12,
+   "invert": false,
+   "mute": false
+  },
+  "FTom1": {
+   "gainDb": -5.1,
+   "pan": 0.4,
+   "invert": false,
+   "mute": false
+  },
+  "FTom2": {
+   "gainDb": -7.1,
+   "pan": 0.55,
+   "invert": false,
+   "mute": false
+  },
+  "KDrumInside": {
+   "gainDb": 0.0,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "KDrumOutside": {
+   "gainDb": 0.0,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  }
+ },
+ "master": {
+  "glue": true,
+  "gainDb": 0
+ },
+ "laneTrim": {}
+}
