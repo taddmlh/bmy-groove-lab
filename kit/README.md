@@ -16,3 +16,4 @@ use the GeneralUser percussion.
 - `kit/101/` **Big Rusty Drums**: Karoryfer Samples, CC0 1.0 (no credit needed). https://github.com/sfzinstruments/karoryfer.big-rusty-drums
 - `kit/102/` **DRSKit**: DrumGizmo team, CC BY 4.0 (credit needed). https://github.com/sfzinstruments/DrumGizmo.DRSKit
 - `kit/103/` **MuldjordKit**: Lars Muldjord / DrumGizmo, CC BY 4.0 (credit needed). https://github.com/sfzinstruments/DrumGizmo.MuldjordKit
+- `kit/104/` **CrocellKit 1.1** (stereo mix): DrumGizmo / Lars Muldjord, recorded at JBOSound, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit. Rendered by `tools/render_drumgizmo.py` from the kit's own stereo mix (sample chosen by DrumGizmo's per-hit power); Groove Lab plays it mono.
