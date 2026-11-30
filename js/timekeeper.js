@@ -139,7 +139,7 @@ export function echoes(hits) {
  */
 export function hiddenPercussion(bars, hits, spec, opt = {}) {
   const fps = spec.fps || 100, NB = spec.nb, lo = opt.lo ?? 400, hi = opt.hi ?? 5000;
-  const bandsFor = m => [...Array(NB).keys()].filter(k => spec.freq[k] >= (m === 'handDrum' ? 150 : lo) && spec.freq[k] < hi);   // a conga's tone is low
+  const bandsFor = m => [...Array(NB).keys()].filter(k => spec.freq[k] >= (m === 'handDrum' || m === '__teach' ? 150 : lo) && spec.freq[k] < hi);   // a conga's tone is low
   let bandIdx = bandsFor('');
   const frameOf = t => Math.round(t * fps) - spec.f0;
   const rise = t => {                                      // per band: peak just after t minus the level just before
@@ -155,6 +155,16 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
   const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
   const PITCHED = new Set(opt.models || ['wood', 'bell', 'handDrum']);
   const add = [], notes = [];
+  // grid slot time with the song's swing (as Groove Lab plays it: synth.patternEvents)
+  const sw = opt.swing && opt.swing.type !== 'Off' ? opt.swing : null, depth = sw ? sw.depth / 100 : 0;
+  const slotTime = (b, step) => {
+    let s = step;
+    if (sw && Number.isInteger(step)) {
+      if (sw.type === '1-8' && step % 4 === 2) s += depth * 2 / 3;
+      if (sw.type === '1-16' && step % 2 === 1) s += depth / 3;
+    }
+    return b.start + s * b.step;
+  };
   // a high and a low conga are two instruments: learn each from its own hits (split at the biggest pitch gap)
   const groups = [];
   for (const model of PITCHED) {
@@ -208,7 +218,7 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     const tmpl = own.reduce((a, b) => ((b.p ?? 0) > (a.p ?? 0) ? b : a));
     let n = 0;
     for (const b of bars) for (const step of opt.triplet ? [...Array(12).keys()].map(s => s * 4 / 3) : [...Array(16).keys()]) {
-      const t = b.start + step * b.step;
+      const t = slotTime(b, step);
       if (t >= b.end - b.step / 4) continue;
       if (hits.concat(add).some(h => same(h) && Math.abs(h.time - t) < Math.min(0.04, b.step * 0.4))) continue;
       let best = null;                                       // the stroke can sit a little off the grid
@@ -222,11 +232,22 @@ export function hiddenPercussion(bars, hits, spec, opt = {}) {
     for (const [k, list] of weak) {
       const barsWith = new Set(list.map(x => x.bar)).size;
       const strongElsewhere = bars.some(b => !list.some(x => x.bar === b) && hits.concat(add).some(h => same(h)
-        && Math.abs((h.time - b.start) / b.step * 3 - k) < 1.2));
+        && Math.abs(h.time - slotTime(b, k / 3)) < Math.min(0.05, b.step * 0.4)));
       if (barsWith >= 2 && barsWith >= 0.6 * bars.length || barsWith >= 1 && strongElsewhere) {
         for (const x of list) { add.push({ ...tmpl, time: x.t, p: 0, conf: 0, inferred: true, weak: false }); n++; nw++; }
       }
     }
+    // taught parts (opt.seedSteps): where a taught step is buried under a kick, snare or tom in another bar, the
+    // part is assumed to repeat there (it can't be heard, and it can't be ruled out either). Matt, 2026-11-30.
+    let na = 0;
+    if (opt.seedSteps) for (const b of bars) for (const st of opt.seedSteps) {
+      const t = slotTime(b, st), tol = Math.min(0.04, b.step * 0.4);
+      if (t >= b.end - b.step / 4 || t < b.start - b.step / 4) continue;
+      if (hits.concat(add).some(h => same(h) && Math.abs(h.time - t) < tol)) continue;
+      if (!others.some(h => ['kick', 'snare', 'tom'].includes(h.cls) && Math.abs(h.time - t) < tol)) continue;
+      add.push({ ...tmpl, time: t, p: 0, conf: 0, inferred: true, weak: true, assumed: true }); n++; na++;
+    }
+    if (na) notes.push(`${model}: ${na} assumed where it repeats under another drum`);
     if (opt.debug) console.log('weak candidates', [...weak].map(([k, l]) => k / 3 + ':' + l.length), 'weakBar', weakBar.toFixed(2));
     if (n) notes.push(`${model}${part ? ` (${part})` : ''}: ${n} hidden stroke(s) found${nw ? ` (${nw} weaker ones that repeat bar to bar)` : ''} (partials at ${sig.map(k => Math.round(spec.freq[k])).join('/')} Hz)`);
   }

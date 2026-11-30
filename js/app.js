@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130h';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130h';
-import { detectGrid, barTimes } from './beats.js?b=20261130h';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130h';
-import { buildBank, bankFileName } from './bank.js?b=20261130h';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130h';
-import { oafHits, loadOaf } from './oaf.js?b=20261130h';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130h';
-import { denoise } from './denoise.js?b=20261130h';
-import { playability } from './playable.js?b=20261130h';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130h';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130h';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130h';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130h';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130i';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130i';
+import { detectGrid, barTimes } from './beats.js?b=20261130i';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130i';
+import { buildBank, bankFileName } from './bank.js?b=20261130i';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130i';
+import { oafHits, loadOaf } from './oaf.js?b=20261130i';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130i';
+import { denoise } from './denoise.js?b=20261130i';
+import { playability } from './playable.js?b=20261130i';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130i';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130i';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130i';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130i';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -524,7 +524,7 @@ async function openSong({ key, name, bytes, type, buf }) {
 // ---------------------------------------------------------------- song memory
 function snapshot() {
   return {
-    v: 1, grid: { ...S.grid }, locked: !!S.locked, marks: [...S.marks], tab: S.tab, swing: { ...S.swing }, oneShots: S.oneShots || {}, shotUser: S.shotUser || {},
+    v: 1, grid: { ...S.grid }, locked: !!S.locked, marks: [...S.marks], tab: S.tab, swing: { ...S.swing }, oneShots: S.oneShots || {}, shotUser: S.shotUser || {}, teach: S.teach || {}, taught: S.taught || {},
     sel: S.sel && { ...S.sel }, view: { ...S.view }, mixer: S.mixer, bankName: $('bankName').value,
     extracted: S.extracted.map(r => [...r]),
     hits: S.hits.map(h => ({ time: h.time, cls: h.cls, strength: h.strength, levelDb: h.levelDb, decay: h.decay, pitch: h.pitch, ...(h.fixedLane ? { lane: h.lane, fixedLane: true } : {}) })),
@@ -537,7 +537,7 @@ async function restoreState(st) {
   S.grid = { ...st.grid }; rebuildBars();
   S.locked = !!st.locked; S.marks = (st.marks || []).filter(i => i < S.bars.length);
   S.swing = st.swing || { type: 'Off', depth: 0 };
-  S.oneShots = st.oneShots || {}; S.shotUser = st.shotUser || {}; setOneShotSounds(S.oneShots);
+  S.oneShots = st.oneShots || {}; S.shotUser = st.shotUser || {}; S.teach = st.teach || {}; S.taught = st.taught || {}; setOneShotSounds(S.oneShots);
   S.perf = st.perf || null;
   if (S.perf) {   // keep the recorded loop as a base layer so new overdubs add to it
     const sr = S.mixBuf.sampleRate, a0 = Math.round(0.5 * sr), n = Math.round(240 / S.perf.bpm * S.perf.bars * sr);
@@ -1044,6 +1044,12 @@ function buildPatterns(force) {
       if (hp.notes.length) log('Hidden percussion: ' + hp.notes.join('; '));
     }
   }
+  // taught one-shot lanes (teach by example): their found hits replace any automatic percussion on those lanes
+  const taughtLanes = Object.keys(S.taught || {}).filter(l => (S.taught[l] || []).length);
+  if (taughtLanes.length) {
+    all = all.filter(h => !(h.cls === 'perc' && taughtLanes.includes(h.lane)));
+    for (const l of taughtLanes) for (const t of S.taught[l]) all.push({ time: t.time, cls: 'perc', lane: l, fixedLane: true, vel: t.vel, taught: true });
+  }
   all.sort((x, y) => x.time - y.time);
   for (const b of bars) {
     const old = S.patterns.get(b.i);
@@ -1206,7 +1212,68 @@ function editCell(lane, step) {
   else if (hit) p.cells.splice(p.cells.indexOf(hit), 1);
   else p.cells.push({ lane, step, velocity: 'n2', tripletPattern: '111' });
   p.edited = true;
+  // teach by example: a cell you add on a one-shot lane is an example of that sound; Groove Lab learns it there and
+  // finds it in every transcribed bar. Removing one of your examples un-teaches it.
+  if (/^oneShot[ABC]$/.test(lane) && playOn()) {
+    S.teach = S.teach || {}; const ex = S.teach[lane] = S.teach[lane] || [];
+    const i = ex.findIndex(e => e.bar === S.tab && e.step === step);
+    if (!trip && !hit && i < 0) ex.push({ bar: S.tab, step });
+    else if ((trip || hit) && i >= 0) ex.splice(i, 1);
+    if (i >= 0 || (!trip && !hit)) teachLane(lane);
+  }
   updateButtons(); renderGrid(); syncPlayback(); scheduleSave();
+}
+
+// ---------------------------------------------------------------- teach by example (2026-11-30)
+/** Grid step -> time in bar b, with the song's swing (as synth.patternEvents plays it). */
+function swungTime(b, step) {
+  const sw = S.swing, d = sw && sw.type !== 'Off' ? sw.depth / 100 : 0;
+  let s = step;
+  if (d && sw.type === '1-8' && step % 4 === 2) s += d * 2 / 3;
+  if (d && sw.type === '1-16' && step % 2 === 1) s += d / 3;
+  return b.start + s * b.step;
+}
+/** The onset near t (±40 ms): the frame where 150-5000 Hz rises most. */
+function onsetNear(fr, t) {
+  const NB = NBANDS, ks = FLUX_BANDS.snare;
+  const e = f => { let v = 0; for (const k of ks) v += 10 ** fr.spec[f * NB + k] - 1; return v; };
+  const f0 = Math.round(t * FPS) - fr.f0; let best = f0, bv = -Infinity;
+  for (let f = f0 - 4; f <= f0 + 4; f++) { if (f < 1 || f >= fr.frames) continue; const r = e(f) - e(f - 1); if (r > bv) { bv = r; best = f; } }
+  return (best + fr.f0) / FPS;
+}
+function teachLane(lane) {
+  const ex = (S.teach && S.teach[lane]) || [];
+  S.taught = S.taught || {}; S.taught[lane] = [];
+  let heard = 0, assumed = 0, seeds = 0;
+  if (ex.length) for (const fr of S.flux || []) {
+    if (!fr.spec) continue;
+    const mine = ex.map(e => ({ e, b: S.bars[e.bar] })).filter(x => x.b && swungTime(x.b, x.e.step) >= fr.a && swungTime(x.b, x.e.step) < fr.b);
+    if (!mine.length) continue;
+    const bars = S.bars.filter(x => x.start >= fr.a - 0.05 && x.end <= fr.b + x.step * 2);
+    const seedHits = mine.map(x => ({ time: onsetNear(fr, swungTime(x.b, x.e.step)), cls: 'perc', model: '__teach', p: 1, seed: true }));
+    const r = hiddenPercussion(bars, S.hits.concat(seedHits), { data: fr.spec, nb: NBANDS, freq: BAND_FREQ, f0: fr.f0, frames: fr.frames, fps: FPS },
+                               { models: ['__teach'], swing: S.swing, seedSteps: new Set(mine.map(x => x.e.step)) });
+    for (const h of seedHits) S.taught[lane].push({ time: h.time, vel: 'n2', seed: true });
+    for (const h of r.add) S.taught[lane].push({ time: h.time, vel: h.assumed ? 'n1' : 'n2', assumed: !!h.assumed });
+    seeds += seedHits.length; heard += r.add.filter(h => !h.assumed).length; assumed += r.add.filter(h => h.assumed).length;
+    if (r.notes.length) log(`Teach ${lane}: ` + r.notes.join('; ').replace(/__teach/g, 'taught sound'));
+  }
+  const name = (S.oneShots[lane] && S.oneShots[lane].name) || lane;
+  if (ex.length) status(`Taught ${name} from ${seeds} mark${seeds === 1 ? '' : 's'}: found ${heard} more by sound${assumed ? `, ${assumed} assumed where it repeats under another drum` : ''}.`);
+  // put the lane's taught hits into every marked bar (other lanes and your other edits stay as they are)
+  for (const i of S.marks) {
+    const b = S.bars[i], p = S.patterns.get(i); if (!b || !p) continue;
+    const keep = p.cells.filter(c => c.lane !== lane || (i === S.tab && ex.some(e => e.bar === i && e.step === c.step)));
+    const add = [];
+    for (const t of S.taught[lane]) {
+      if (t.time < b.start - b.step / 2 || t.time >= b.end - b.step / 2) continue;
+      let k = 0, dk = Infinity; for (let st = 0; st < 16; st++) { const d = Math.abs(swungTime(b, st) - t.time); if (d < dk) { dk = d; k = st; } }
+      if (dk > b.step * 0.45) continue;
+      if (!keep.some(c => c.lane === lane && c.step === k) && !add.some(c => c.step === k)) add.push({ lane, step: k, velocity: t.vel, tripletPattern: '111' });
+    }
+    p.cells = keep.concat(add);
+    if (add.length || i === S.tab) p.edited = true;
+  }
 }
 $('undo').onclick = () => {
   const u = S.undo.pop(); if (!u) return;
@@ -1897,7 +1964,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-30h';
+const BUILD = '2026-11-30i';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
