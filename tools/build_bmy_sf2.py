@@ -24,7 +24,7 @@ KEY_LANE = {35: 'kick', 36: 'kick', 37: 'sidestick', 38: 'snare', 39: 'snare', 4
             42: 'closedHat', 44: 'closedHat', 46: 'openHat',
             49: 'crash', 52: 'crash', 55: 'crash', 57: 'crash', 51: 'ride', 53: 'ride', 59: 'ride'}
 HATS = {42, 44, 46}
-G = dict(keyRange=43, velRange=44, initialAttenuation=48, releaseVolEnv=38, exclusiveClass=57, scaleTuning=56,
+G = dict(pan=17, keyRange=43, velRange=44, initialAttenuation=48, releaseVolEnv=38, exclusiveClass=57, scaleTuning=56,
          sampleModes=54, overridingRootKey=58, sampleID=53, instrument=41)
 
 
@@ -55,36 +55,57 @@ def build(out_path, kits):
     shdr, inst, ibag, igen, imod = [], [], [], [], []
     phdr, pbag, pgen = [], [], []
     for ki, (program, name) in enumerate(kits):
-        d = np.load(LAYERS / f'{program}.npz')
-        lanes = sorted({k.split('__')[0] for k in d.files})
+        # 2026-11-30: <program>.layers.npz (render_drumgizmo.py): N stereo int16 layers + __vels/__sr;
+        # else <program>.npz (render_sfz_kits.py): 6 mono float layers at BMY's labels, 44.1 kHz
+        new = (LAYERS / f'{program}.layers.npz').exists()
+        d = np.load(LAYERS / (f'{program}.layers.npz' if new else f'{program}.npz'))
+        vels = [int(v) for v in d['__vels']] if new else LABEL_VEL
+        sr = int(d['__sr'][0]) if new else SR
+        nl = len(vels)
+        splits = [(1 if i == 0 else (vels[i - 1] + vels[i]) // 2 + 1, 127 if i == nl - 1 else (vels[i] + vels[i + 1]) // 2)
+                  for i in range(nl)]
+        lanes = sorted({k.split('__')[0] for k in d.files if not k.startswith('__')})
         sid = {}
-        for lane in lanes:                                      # samples: 6 per lane
-            for i in range(6):
+
+        def put(a, nm, stype, link):
+            start = len(smpl) // 2
+            pcm = a if a.dtype == np.int16 else (np.clip(a, -1, 1) * 32767).round().astype('<i2')
+            smpl.extend(pcm.astype('<i2').tobytes())
+            end = len(smpl) // 2
+            smpl.extend(b'\0' * 92)                              # 46 zero points after each sample
+            shdr.append(struct.pack('<20sIIIIIBbHH', name20(nm), start, end, start, end, sr, 60, 0, link, stype))
+            return len(shdr) - 1
+        for lane in lanes:
+            for i in range(nl):
                 a = d[f'{lane}__{i}']
-                start = len(smpl) // 2
-                smpl += (np.clip(a, -1, 1) * 32767).round().astype('<i2').tobytes()
-                end = len(smpl) // 2
-                smpl += b'\0' * 92                               # 46 zero points after each sample
-                sid[(lane, i)] = len(shdr)
-                shdr.append(struct.pack('<20sIIIIIBbHH', name20(f'{program}{lane[:9]}{i}'), start, end, start, end,
-                                        SR, 60, 0, 0, 1))
+                if a.ndim == 2 and a.shape[1] == 2:             # stereo: linked left (4) / right (2) samples
+                    li = len(shdr)
+                    put(a[:, 0], f'{program}{lane[:8]}{i}L', 4, li + 1)
+                    put(a[:, 1], f'{program}{lane[:8]}{i}R', 2, li)
+                    sid[(lane, i)] = (li, li + 1)
+                else:
+                    sid[(lane, i)] = (put(a, f'{program}{lane[:9]}{i}', 1, 0),)
         inst.append(struct.pack('<20sH', name20(name), len(ibag)))
         for key, lane in sorted(KEY_LANE.items()):
             if lane not in lanes:
                 continue
-            for i, (lo, hi) in enumerate(SPLITS):
-                ibag.append(struct.pack('<HH', len(igen), len(imod)))
-                igen.append(rng(G['keyRange'], key, key))
-                igen.append(rng(G['velRange'], lo, hi))
-                igen.append(gen(G['releaseVolEnv'], 2400))       # ~4 s release
-                igen.append(gen(G['scaleTuning'], 0))
-                igen.append(gen(G['overridingRootKey'], key))
-                igen.append(gen(G['sampleModes'], 0))
-                if key in HATS:
-                    igen.append(gen(G['exclusiveClass'], 1))
-                igen.append(gen(G['sampleID'], sid[(lane, i)], unsigned=True))
-                # override the default velocity -> attenuation modulator (dynamics are in the samples)
-                imod.append(struct.pack('<HHhHH', 0x0502, G['initialAttenuation'], 0, 0, 0))
+            for i, (lo, hi) in enumerate(splits):
+                ids = sid[(lane, i)]
+                for j, smp_id in enumerate(ids):               # mono: 1 zone; stereo: L zone + R zone
+                    ibag.append(struct.pack('<HH', len(igen), len(imod)))
+                    igen.append(rng(G['keyRange'], key, key))
+                    igen.append(rng(G['velRange'], lo, hi))
+                    if len(ids) == 2:
+                        igen.append(gen(G['pan'], -500 if j == 0 else 500))
+                    igen.append(gen(G['releaseVolEnv'], 2400))   # ~4 s release
+                    igen.append(gen(G['scaleTuning'], 0))
+                    igen.append(gen(G['overridingRootKey'], key))
+                    igen.append(gen(G['sampleModes'], 0))
+                    if key in HATS:
+                        igen.append(gen(G['exclusiveClass'], 1))
+                    igen.append(gen(G['sampleID'], smp_id, unsigned=True))
+                    # override the default velocity -> attenuation modulator (dynamics are in the samples)
+                    imod.append(struct.pack('<HHhHH', 0x0502, G['initialAttenuation'], 0, 0, 0))
         phdr.append(struct.pack('<20sHHHIII', name20(name), program, 128, len(pbag), 0, 0, 0))
         pbag.append(struct.pack('<HH', len(pgen), 0))
         pgen.append(gen(G['instrument'], ki, unsigned=True))
@@ -98,7 +119,7 @@ def build(out_path, kits):
     imod.append(b'\0' * 10)
     shdr.append(struct.pack('<20sIIIIIBbHH', name20('EOS'), 0, 0, 0, 0, 0, 0, 0, 0, 0))
     info = (chunk('ifil', struct.pack('<HH', 2, 1)) + chunk('isng', b'EMU8000\0') + chunk('INAM', b'BMY Drummer Kits\0')
-            + chunk('ICMT', b'Big Rusty (Karoryfer, CC0); DRS, Muldjord (DrumGizmo, CC BY 4.0)\0'))
+            + chunk('ICMT', b'Big Rusty (Karoryfer, CC0); DRS, Muldjord, Crocell (DrumGizmo, CC BY 4.0)\0'))
     pdta = b''.join(chunk(c, b''.join(v)) for c, v in [('phdr', phdr), ('pbag', pbag), ('pmod', [b'\0' * 10]), ('pgen', pgen),
                                                        ('inst', inst), ('ibag', ibag), ('imod', imod), ('igen', igen), ('shdr', shdr)])
     body = b'sfbk' + lst('INFO', info) + lst('sdta', chunk('smpl', bytes(smpl))) + lst('pdta', pdta)
@@ -109,7 +130,7 @@ def build(out_path, kits):
 
 if __name__ == '__main__':
     kits = []
-    for p in (101, 102, 103):
+    for p in (101, 102, 103, 104):
         man = json.loads((ROOT / f'kit/{p}/kit.json').read_text())
         kits.append((p, man['kit'].split(' (')[0]))
     build(sys.argv[1] if len(sys.argv) > 1 else '/home/claude/out/BMY-Kits.sf2', kits)
