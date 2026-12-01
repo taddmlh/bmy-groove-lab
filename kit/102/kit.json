@@ -365,6 +365,7 @@
  },
  "licence": "CC-BY-4.0",
  "author": "DrumGizmo",
- "gain": 2.0,
+ "gain": 1.995,
+ "headroomDb": 6.0,
  "balance": "natural"
 }

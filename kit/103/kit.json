@@ -359,12 +359,13 @@
      10836
     ]
    ],
-   "source": "DRSKit Snare_rim (borrowed: MuldjordKit3 has no side stick)",
+   "source": "DRS Snare_rim (borrowed: Muldjord has no sidestick)",
    "exclusiveClass": 0
   }
  },
  "licence": "CC-BY-4.0",
  "author": "DrumGizmo",
- "gain": 1.709,
+ "gain": 1.995,
+ "headroomDb": 6.0,
  "balance": "natural"
 }
