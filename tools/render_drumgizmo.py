@@ -157,6 +157,26 @@ def glue(y, sr, thr=-18.0, ratio=3.0, knee=6.0, att=0.01, rel=0.15):
     return y * (10 ** (-out / 20))[:, None].astype(np.float32)
 
 
+def limit(a, sr, ceil=0.97, look=0.0015, rel=0.06):
+    """Look-ahead peak limiter for one hit: gain falls smoothly over `look` seconds before a peak that would pass
+    `ceil` and recovers over `rel`. Only the loudest hits (hard kicks, snares, toms) are touched."""
+    pk = np.abs(a).max(1)
+    need = np.minimum(1.0, ceil / np.maximum(pk, 1e-9))
+    if need.min() >= 1.0:
+        return a
+    L = max(1, int(look * sr))
+    m = need.copy()
+    for k in range(1, L + 1):                              # minimum over the next L samples
+        m[:-k] = np.minimum(m[:-k], need[k:])
+    m = np.convolve(np.pad(m, (L, 0), mode='edge'), np.ones(L) / L, mode='valid')[:len(m)]   # smooth the attack
+    m = np.minimum(m, need)
+    r, g, out = np.exp(-1 / (rel * sr)), 1.0, np.empty_like(m)
+    for i, t in enumerate(m):
+        g = t if t < g else r * g + (1 - r) * t
+        out[i] = g
+    return np.clip(a * out[:, None].astype(np.float32), -ceil, ceil)
+
+
 def pick(samples, vel):
     pmax = max(p for p, _ in samples)
     target = vel / 127.0
@@ -177,7 +197,7 @@ def trim(a, lane, sr):
     return a
 
 
-def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural', recipe=None, scale=1.0):
+def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural', recipe=None, scale=1.0, headroom=None):
     kit = DGKit(kit_dir)
     rec = Recipe(recipe, kit.out_channels, scale) if recipe else None
     def stereo(inst, v, lane):
@@ -214,11 +234,23 @@ def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural', recipe
         peak = max(peak, max(float(np.abs(a).max()) for a in st + gl))
         pack[lane] = (st, gl, note, inst, len(smp))
         print(f'  {lane:9s} gain {20 * np.log10(g):+5.1f} dB')
-    lim = 0.99 / peak if peak > 0.99 else 1.0
-    if lim < 1:
-        print(f'limited by {20 * np.log10(lim):.1f} dB to avoid clipping')
+    if headroom is None:                                    # old way: the whole kit down until the loudest hit fits
+        lim = 0.99 / peak if peak > 0.99 else 1.0
+        if lim < 1:
+            print(f'limited by {20 * np.log10(lim):.1f} dB to avoid clipping')
+    else:
+        # 2026-12-01: stored `headroom` dB under the target level, played back up by that much (Groove Lab: the
+        # kit's gain; BMY: the sampler's per-kit trim). Peaks still too loud are limited, hit by hit.
+        lim = 10 ** (-headroom / 20)
+        over = 20 * np.log10(peak * lim / 0.97) if peak * lim > 0.97 else 0
+        print(f'stored {headroom:.1f} dB under the target level; loudest hit limited by {over:.1f} dB')
+        for lane, (st, gl, *_rest) in pack.items():
+            st[:] = [limit(a * lim, kit.sr) / lim for a in st]
+            gl[:] = [limit(a * lim, kit.sr) / lim for a in gl]
     sf = {'__vels': np.array(sf_vels, np.int16), '__sr': np.array([kit.sr], np.int32)}
-    man['gain'] = round(min(2.0, 1 / lim), 3)
+    man['gain'] = round(1 / lim, 3) if headroom is not None else round(min(2.0, 1 / lim), 3)
+    if headroom is not None:
+        man['headroomDb'] = headroom
     man['balance'] = balance          # Groove Lab plays it back up to GeneralUser's level
     for lane, (st, gl, note, inst, nsmp) in pack.items():
         lays = [a * lim for a in gl]                       # stereo (Groove Lab plays the right channel too)
@@ -252,4 +284,7 @@ if __name__ == '__main__':
         i = a.index('--recipe'); rec = a[i + 1]; del a[i:i + 2]
     if '--scale' in a:
         i = a.index('--scale'); sc = float(a[i + 1]); del a[i:i + 2]
-    main(a[0], int(a[1]), a[2], a[3], n, bal, rec, sc)
+    hr = None
+    if '--headroom' in a:
+        i = a.index('--headroom'); hr = float(a[i + 1]); del a[i:i + 2]
+    main(a[0], int(a[1]), a[2], a[3], n, bal, rec, sc, hr)
