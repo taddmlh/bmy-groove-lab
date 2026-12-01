@@ -2,7 +2,7 @@
 // models/bmy_drums.onnx + models/bmy_drums.json. Front end = training/bmy_transcriber.features():
 // -1 dBFS peak, periodic Hann, 2048-point FFT, hop 441 (100 fps), centred + reflect padding, power,
 // 128 HTK mel bands 30 Hz - 16 kHz (Slaney norm), ln(power + 1e-7).
-import { fft } from './dsp.js?b=20261201a';
+import { fft } from './dsp.js?b=20261202a';
 
 const SR = 44100, N = 2048, HOP = 441, NM = 128, K = N / 2 + 1, FMIN = 30, FMAX = 16000;
 export const BMYT_FPS = SR / HOP;
@@ -83,5 +83,16 @@ export async function bmytHits(ort, x, opt = {}) {      // opt.weak: also return
       last = f; lastP = v;
     }
   });
-  return hits.sort((a, b) => a.time - b.time);
+  // 2026-12-02 level floor: a "hit" where the stem is more than floorDb under its loudest point is noise or bleed
+  // (exam "Screen recording 26 Nov": BMY-only snares at -37 to -45 dB). Loudness = peak from 10 ms before to 40 ms after.
+  const floorDb = opt.floorDb ?? 36;   // 32 also dropped real quiet hats (rig, Tennessee Whiskey)
+  let top = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > top) top = a; }
+  const floor = top * Math.pow(10, -floorDb / 20), SR = 44100;
+  const loudEnough = h => {
+    const a = Math.max(0, Math.floor((h.time - 0.01) * SR)), b = Math.min(x.length, Math.ceil((h.time + 0.04) * SR));
+    let m = 0; for (let i = a; i < b; i++) { const v = Math.abs(x[i]); if (v > m) m = v; }
+    h.db = +(20 * Math.log10((m + 1e-9) / (top + 1e-9))).toFixed(1);
+    return !floorDb || m >= floor;
+  };
+  return hits.filter(loudEnough).sort((a, b) => a.time - b.time);
 }

@@ -73,7 +73,9 @@ def build(args):
         hits = [h for h in fn() if h[1] in bt.PITCH_CLASS]
         for k in kits:
             y, played = render(hits, kits, k, None)
-            conds = ('dry', 'mixed', 'buzz') + (('shaker',) if args.sf2 else ())
+            conds = ('dry', 'mixed', 'buzz') + (('shaker',) if args.sf2 else ()) + (('stem',) if args.demucs else ())
+            if args.conds:
+                conds = tuple(c for c in conds if c in args.conds.split(','))
             for cond in conds:
                 rs = random.Random(zlib.crc32(f'{sname}{k}'.encode()))
                 truth_hits = played
@@ -84,6 +86,14 @@ def build(args):
                     truth_hits = sorted(played + [h for h in aux_hits if h[0] < len(y) / bt.SR - 1])
                     z = y + aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(y ** 2)) * 10 ** (-8 / 20)
                     z = bt.augment(bt.normalise(z, -6), rs)
+                elif cond == 'stem':                      # 2026-12-02: the real-song path. Mixed drums + a generated
+                    bpm, _ = TEMPO[sname]                 # backing band, then Demucs htdemucs pulls the drums back out
+                    d = bt.augment(bt.normalise(y, -6), rs)
+                    back = bt.render_backing(len(d) / bt.SR, bpm, zlib.crc32(f'{sname}{k}b'.encode()), args.sf2)[:len(d)]
+                    back = np.pad(back, (0, len(d) - len(back)))
+                    lvl = rs.uniform(-3.0, 6.0)          # backing level against the drums (RMS), as in training
+                    mix = d + back / (np.sqrt(np.mean(back ** 2)) + 1e-9) * np.sqrt(np.mean(d ** 2)) * 10 ** (lvl / 20)
+                    z = bt.demucs_drums(bt.normalise(mix, -1).astype(np.float32), device='cpu')
                 elif cond == 'buzz':                      # snare wires rattling under every kick: right answer = kick only
                     z = bt.augment(bt.normalise(bt.kick_buzz(y, played, rs, (-20.0, -14.0)), -6), rs)
                 else:
@@ -92,6 +102,8 @@ def build(args):
                 write_files(base, z, truth_hits)
                 truth[str(base) + '.wav'] = [(t, bt.PITCH_CLASS[p], v) for t, p, v in truth_hits]
         print(f'rendered {sname}', flush=True)
+    if args.conds and (out / 'truth.json').exists():     # rendering some conditions only: keep the others
+        truth = {**json.load(open(out / 'truth.json')), **truth}
     json.dump(truth, open(out / 'truth.json', 'w'))
     json.dump({w: {'bpm': TEMPO[Path(w).stem.split('__')[0]][0], 'start': 0.3} for w in truth}, open(out / 'tempo.json', 'w'))
     return truth
@@ -178,11 +190,11 @@ def report(S, truth, path):
     L = []
     w = L.append
     kits = sorted({Path(k).stem.split('__')[1] for k in truth})
-    conds = [c for c in ('dry', 'mixed', 'buzz', 'shaker') if any(Path(k).stem.endswith('__' + c) for k in truth)]
+    conds = [c for c in ('dry', 'mixed', 'buzz', 'shaker', 'stem') if any(Path(k).stem.endswith('__' + c) for k in truth)]
     scen = list(SCENARIOS)
     w('BMY TRANSCRIBER TEST RIG')
     w(f'{len(truth)} files: {len(scen)} grooves x {len(kits)} kits ({", ".join(kits)}) x conditions. '
-      f'Conditions: {", ".join(conds)} (buzz = snare wires rattling under each kick, not a snare hit; shaker = a shaker part added; right answer: BMY shaker, nothing for ADTOF). Hit = within {int(TOL * 1000)} ms. ADTOF has 5 classes (toms, hats, cymbals each one class).')
+      f'Conditions: {", ".join(conds)} (buzz = snare wires rattling under each kick, not a snare hit; shaker = a shaker part added; right answer: BMY shaker, nothing for ADTOF; stem = mixed drums + a generated band, separated again by Demucs htdemucs, like a real song). Hit = within {int(TOL * 1000)} ms. ADTOF has 5 classes (toms, hats, cymbals each one class).')
     w('naked = held out of BMY training (never heard). Others: different performances, but kits BMY trained on.\n')
     for label, s in S.items():
         cnt, classes = s['cnt'], s['classes']
@@ -235,6 +247,8 @@ if __name__ == '__main__':
     ap.add_argument('--no-adtof', action='store_true')
     ap.add_argument('--sf2', default='', help='GeneralUser GS .sf2: adds a "shaker" condition (needs fluidsynth)')
     ap.add_argument('--skip-render', action='store_true')
+    ap.add_argument('--demucs', action='store_true', help="adds a 'stem' condition: drums + generated backing -> Demucs (needs --sf2, torch, demucs)")
+    ap.add_argument('--conds', default='', help='render only these conditions (comma list), keeping the rest of truth.json')
     ap.add_argument('--play', action='store_true', help='also score each transcriber after the playability pass')
     args = ap.parse_args()
     truth = json.load(open(Path(args.out) / 'truth.json')) if args.skip_render else build(args)
