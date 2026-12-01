@@ -360,7 +360,8 @@
     ]
    ],
    "source": "DRS Snare_rim (borrowed: Muldjord has no sidestick)",
-   "exclusiveClass": 0
+   "exclusiveClass": 0,
+   "trimDb": 9.7
   }
  },
  "licence": "CC-BY-4.0",

@@ -72,7 +72,8 @@
     ]
    ],
    "source": "SnareRim",
-   "exclusiveClass": 0
+   "exclusiveClass": 0,
+   "trimDb": 11.4
   },
   "snare": {
    "note": 38,
