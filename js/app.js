@@ -1,18 +1,18 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261130i';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261130i';
-import { detectGrid, barTimes } from './beats.js?b=20261130i';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261130i';
-import { buildBank, bankFileName } from './bank.js?b=20261130i';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261130i';
-import { oafHits, loadOaf } from './oaf.js?b=20261130i';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261130i';
-import { denoise } from './denoise.js?b=20261130i';
-import { playability } from './playable.js?b=20261130i';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261130i';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261130i';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261130i';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261130i';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261201a';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261201a';
+import { detectGrid, barTimes } from './beats.js?b=20261201a';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261201a';
+import { buildBank, bankFileName } from './bank.js?b=20261201a';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261201a';
+import { oafHits, loadOaf } from './oaf.js?b=20261201a';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261201a';
+import { denoise } from './denoise.js?b=20261201a';
+import { playability } from './playable.js?b=20261201a';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261201a';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261201a';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261201a';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261201a';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1964,7 +1964,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-11-30i';
+const BUILD = '2026-12-01a';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

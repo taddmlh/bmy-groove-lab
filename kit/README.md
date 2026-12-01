@@ -14,6 +14,12 @@ label, each lane level-matched to Standard 1 at n2). Lanes a kit lacks fall back
 use the GeneralUser percussion.
 
 - `kit/101/` **Big Rusty Drums**: Karoryfer Samples, CC0 1.0 (no credit needed). https://github.com/sfzinstruments/karoryfer.big-rusty-drums
-- `kit/102/` **DRSKit**: DrumGizmo team, CC BY 4.0 (credit needed). https://github.com/sfzinstruments/DrumGizmo.DRSKit
-- `kit/103/` **MuldjordKit**: Lars Muldjord / DrumGizmo, CC BY 4.0 (credit needed). https://github.com/sfzinstruments/DrumGizmo.MuldjordKit
-- `kit/104/` **CrocellKit 1.1** (stereo mix): DrumGizmo / Lars Muldjord, recorded at JBOSound, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit. Rendered by `tools/render_drumgizmo.py` from the kit's own stereo mix (sample chosen by DrumGizmo's per-hit power); Groove Lab plays it mono.
+- `kit/102/` **DRSKit**: DrumGizmo team, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:drskit
+- `kit/103/` **MuldjordKit3**: Lars Muldjord / DrumGizmo, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:muldjordkit (no side stick: falls back to Standard 1)
+- `kit/104/` **CrocellKit 1.1**: DrumGizmo / Lars Muldjord, recorded at JBOSound, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit
+
+Since 2026-12-01, 102–104 are rendered by `tools/render_drumgizmo.py --recipe` from the kits' full multichannel
+DrumGizmo releases (sample chosen by DrumGizmo's per-hit power), stereo, 6 layers here and 12 in BMY-Kits.sf2. All
+three use the **Crocell recipe + Glue**: Crocell's mic levels as fitted to Crocell's own stereo mix
+(`tools/match_mix.py`), moved to the other kits by mic role (`mixer/kits/<id>/crocell-recipe.mix.json`), then the
+mixer's bus compressor. Mixes are auditioned in `mixer.html`.

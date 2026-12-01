@@ -1,5 +1,5 @@
 // Tiny drum synth for auditioning a BMY-style pattern (not a kit: just enough to check timing).
-import { VEL_MIDI } from './transcribe.js?b=20261130i';
+import { VEL_MIDI } from './transcribe.js?b=20261201a';
 const SR = 44100;
 
 const voices = {};
@@ -82,7 +82,7 @@ export const KITS = [[0, 'Standard 1'], [1, 'Standard 2'], [2, 'Standard 3'], [8
   [25, '808/909'], [26, 'Dance'], [32, 'Jazz'], [40, 'Brush'], [48, 'Orchestral'], [56, 'SFX'],
   // 2026-11-29: real recorded kits (free, licence-clean SFZ kits via tools/render_sfz_kits.py): candidates for BMY v1's own kits
   [101, 'Real: Big Rusty'], [102, 'Real: DRS'], [103, 'Real: Muldjord'], [104, 'Real: Crocell']];
-const KIT_REV = { 104: 3 };   // per-kit re-render count (104: rev 2 stereo, rev 3 natural balance, 2026-11-30)
+const KIT_REV = { 102: 2, 103: 2, 104: 4 };   // per-kit re-render count (2026-12-01: all three from multichannel mics, Crocell recipe + Glue)
 const loaded = new Map();     // program -> kit
 let KIT = null, STD = null;   // current kit; Standard 1 (fills lanes a kit doesn't have)
 async function fetchKit(ctx, program) {
