@@ -1,0 +1,90 @@
+{
+ "kit": "drs",
+ "version": 1,
+ "recipe": "Crocell recipe",
+ "channels": {
+  "AmbL": {
+   "gainDb": -12.4,
+   "pan": -0.75,
+   "invert": false,
+   "mute": false
+  },
+  "AmbR": {
+   "gainDb": -12.4,
+   "pan": 0.75,
+   "invert": false,
+   "mute": false
+  },
+  "Kdrum_back": {
+   "gainDb": 0,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "Kdrum_front": {
+   "gainDb": 0,
+   "pan": 0,
+   "invert": true,
+   "mute": false
+  },
+  "Hihat": {
+   "gainDb": -18.3,
+   "pan": -0.4,
+   "invert": false,
+   "mute": false
+  },
+  "OHL": {
+   "gainDb": -17.1,
+   "pan": -0.75,
+   "invert": false,
+   "mute": false
+  },
+  "OHR": {
+   "gainDb": -17.1,
+   "pan": 0.75,
+   "invert": false,
+   "mute": false
+  },
+  "Ride": {
+   "gainDb": -13.6,
+   "pan": 0.45,
+   "invert": false,
+   "mute": false
+  },
+  "Snare_bottom": {
+   "gainDb": -4.2,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "Snare_top": {
+   "gainDb": -10.3,
+   "pan": 0,
+   "invert": false,
+   "mute": false
+  },
+  "Tom1": {
+   "gainDb": -10.5,
+   "pan": -0.2,
+   "invert": false,
+   "mute": false
+  },
+  "Tom2": {
+   "gainDb": -7.5,
+   "pan": 0.12,
+   "invert": false,
+   "mute": false
+  },
+  "Tom3": {
+   "gainDb": -7.1,
+   "pan": 0.4,
+   "invert": false,
+   "mute": false
+  }
+ },
+ "master": {
+  "glue": true,
+  "gainDb": 0
+ },
+ "laneTrim": {}
+}

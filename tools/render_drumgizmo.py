@@ -9,7 +9,11 @@ CrocellKit_Stereo_MIX) that is the engineer's mix; multichannel kits need a mix 
 One global gain puts the snare's n2 hit at the loudness of GeneralUser Standard 1's, so switching kits keeps the
 level, while the balance between drums is the kit's own.
 
-    python3 render_drumgizmo.py <kit dir> <program> "<name>" <out dir> [--layers 12]
+    python3 render_drumgizmo.py <kit dir> <program> "<name>" <out dir> [--layers 12] [--recipe mix.json --scale S]
+
+--recipe: a mix from the kit mixer (mixer.html): per-mic gain, pan, polarity and mute, per-drum trims, and Glue
+(the mixer's bus compressor, emulated here per hit). --scale is the preview set's scale (mixer/kits/<id>/kit.json),
+so the compressor sees the same level it did in the mixer. Without a recipe, channels 1-2 are used (stereo kits).
 """
 import json, os, sys, wave, xml.etree.ElementTree as ET
 from pathlib import Path
@@ -116,6 +120,43 @@ class DGKit:
         return np.stack([np.pad(c, (0, n - len(c))) if c is not None else np.zeros(n, np.float32) for c in cols], 1)
 
 
+class Recipe:
+    """A kit-mixer recipe applied to DrumGizmo output channels -> stereo, with the mixer's Glue."""
+    def __init__(self, path, out_channels, scale=1.0):
+        r = json.load(open(path))
+        self.r, self.scale = r, scale
+        self.glue = bool(r.get('master', {}).get('glue'))
+        self.trim = r.get('laneTrim', {})
+        m = np.zeros((len(out_channels), 2), np.float32)
+        for i, n in enumerate(out_channels):
+            c = r['channels'].get(n)
+            if not c or c.get('mute') or c.get('gainDb', 0) <= -60:
+                continue
+            g = 10 ** (c['gainDb'] / 20) * (-1 if c.get('invert') else 1)
+            x = (float(c.get('pan', 0)) + 1) / 2              # Web Audio StereoPannerNode, mono input
+            m[i] = g * np.cos(x * np.pi / 2), g * np.sin(x * np.pi / 2)
+        self.m = m
+
+    def mix(self, a, lane, sr):
+        y = (a * self.scale) @ self.m * 10 ** (self.trim.get(lane, 0) / 20)
+        return glue(y, sr) if self.glue else y
+
+
+def glue(y, sr, thr=-18.0, ratio=3.0, knee=6.0, att=0.01, rel=0.15):
+    """The mixer's Glue (Web Audio DynamicsCompressor settings): stereo-linked peak detector, soft knee, attack /
+    release smoothing of the gain reduction. Makeup gain is left out: the kit's level is set afterwards anyway."""
+    lvl = 20 * np.log10(np.abs(y).max(1) + 1e-9)
+    over = lvl - thr
+    gr = np.where(over <= -knee / 2, 0.0,
+         np.where(over >= knee / 2, over * (1 - 1 / ratio), (1 - 1 / ratio) * (over + knee / 2) ** 2 / (2 * knee)))
+    a, r = np.exp(-1 / (att * sr)), np.exp(-1 / (rel * sr))
+    out, g = np.empty_like(gr), 0.0
+    for i, t in enumerate(gr):                             # per-sample smoothing: a few seconds of audio per hit
+        g = a * g + (1 - a) * t if t > g else r * g + (1 - r) * t
+        out[i] = g
+    return y * (10 ** (-out / 20))[:, None].astype(np.float32)
+
+
 def pick(samples, vel):
     pmax = max(p for p, _ in samples)
     target = vel / 127.0
@@ -136,11 +177,15 @@ def trim(a, lane, sr):
     return a
 
 
-def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural'):
+def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural', recipe=None, scale=1.0):
     kit = DGKit(kit_dir)
+    rec = Recipe(recipe, kit.out_channels, scale) if recipe else None
+    def stereo(inst, v, lane):
+        a = kit.render(inst, pick(lanes[lane][2], v))
+        return rec.mix(a, lane, kit.sr) if rec else a[:, :2]
     out = Path(out_dir) / str(program)
     out.mkdir(parents=True, exist_ok=True)
-    if len(kit.out_channels) != 2:
+    if len(kit.out_channels) != 2 and not rec:
         print(f'note: {len(kit.out_channels)} output channels; summing Left-ish/Right-ish halves needs a mix recipe; '
               f'using channel 1 as L and 2 as R for now')
     sf_vels = [int(round(v)) for v in np.linspace(14, 124, n_layers)]
@@ -151,20 +196,21 @@ def main(kit_dir, program, name, out_dir, n_layers=12, balance='natural'):
             print(f'  no {lane}'); continue
         smp = kit.samples(inst)
         lanes[lane] = (inst, note, smp)
-    man = {'kit': f'{name} (DrumGizmo, CC BY 4.0), its own stereo mix, rendered by tools/render_drumgizmo.py',
+    how = f"mixed with {Path(recipe).name}{' + Glue' if rec.glue else ''}" if rec else 'its own stereo mix'
+    man = {'kit': f'{name} (DrumGizmo, CC BY 4.0), {how}, rendered by tools/render_drumgizmo.py',
            'sr': kit.sr, 'velocities': GL_VELS, 'notes': {}, 'licence': 'CC-BY-4.0', 'author': 'DrumGizmo'}
     pack, peak = {}, 0.0
     # balance: 'natural' (default) keeps the kit's own balance between drums, one gain for the whole kit (set by the
     # snare). Matching every drum to Standard 1 pulled Crocell's kick down ~11 dB against the snare and left it thin
     # (Matt, 2026-11-30). 'match' = every drum's n2 at Standard 1's loudness, as the SFZ kits are rendered.
     def n2_gain(lane, inst, smp):
-        n2 = kit.render(inst, pick(smp, GL_VELS['n2']))[:, :2].mean(1)
+        n2 = stereo(inst, GL_VELS['n2'], lane).mean(1)
         return REF_N2_RMS[lane] / (float(np.sqrt(np.mean(n2[:int(0.15 * kit.sr)] ** 2))) + 1e-9)
     g_kit = n2_gain('snare', *[lanes['snare'][0], lanes['snare'][2]])
     for lane, (inst, note, smp) in lanes.items():
         g = g_kit if balance == 'natural' else n2_gain(lane, inst, smp)
-        st = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in sf_vels]
-        gl = [trim(kit.render(inst, pick(smp, v))[:, :2] * g, lane, kit.sr) for v in GL_VELS.values()]
+        st = [trim(stereo(inst, v, lane) * g, lane, kit.sr) for v in sf_vels]
+        gl = [trim(stereo(inst, v, lane) * g, lane, kit.sr) for v in GL_VELS.values()]
         peak = max(peak, max(float(np.abs(a).max()) for a in st + gl))
         pack[lane] = (st, gl, note, inst, len(smp))
         print(f'  {lane:9s} gain {20 * np.log10(g):+5.1f} dB')
@@ -201,4 +247,9 @@ if __name__ == '__main__':
     bal = 'natural'
     if '--balance' in a:
         i = a.index('--balance'); bal = a[i + 1]; del a[i:i + 2]
-    main(a[0], int(a[1]), a[2], a[3], n, bal)
+    rec, sc = None, 1.0
+    if '--recipe' in a:
+        i = a.index('--recipe'); rec = a[i + 1]; del a[i:i + 2]
+    if '--scale' in a:
+        i = a.index('--scale'); sc = float(a[i + 1]); del a[i:i + 2]
+    main(a[0], int(a[1]), a[2], a[3], n, bal, rec, sc)
