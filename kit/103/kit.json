@@ -329,6 +329,38 @@
    ],
    "source": "RideR",
    "exclusiveClass": 0
+  },
+  "sidestick": {
+   "note": 37,
+   "file": "37-sidestick.wav",
+   "layers": [
+    [
+     0,
+     7305
+    ],
+    [
+     7305,
+     9639
+    ],
+    [
+     16944,
+     9040
+    ],
+    [
+     25984,
+     9336
+    ],
+    [
+     35320,
+     10851
+    ],
+    [
+     46171,
+     10836
+    ]
+   ],
+   "source": "DRSKit Snare_rim (borrowed: MuldjordKit3 has no side stick)",
+   "exclusiveClass": 0
   }
  },
  "licence": "CC-BY-4.0",
