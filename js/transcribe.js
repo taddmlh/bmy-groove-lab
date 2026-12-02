@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203i';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203j';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -260,6 +260,14 @@ export function barToPattern(hits, bar, swing) {
   }
   const cells = [];
   const velRank = v => VEL.indexOf(v);
+  // a triplet feel in this bar (2026-12-03, Rosanna): at least two strokes (any drum) off the 16th grid AND near a
+  // triplet point. Then two strokes ~half to 3/4 of a step apart are triplet notes, not a double, and a lone ghost
+  // off the grid is a triplet note (a one-note triplet), not a 16th with a double.
+  const nearTrip = q => { const b4 = Math.floor((q + 0.25) / 4) * 4, h2 = Math.floor((q + 0.25) / 2) * 2;
+    const t8 = Math.min(...TRIP8.map(t => Math.abs(q - h2 - t))), t4 = Math.min(...TRIP4.map(t => Math.abs(q - b4 - t)));
+    return { t8, t4, h2, b4 }; };
+  const isOff = q => nearest(q, grid).d > 0.25;
+  const tripFeel = inBar.filter(h => h.lane && isOff(h.p) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
   for (const [lane, hs] of Object.entries(lanes)) {
     const byBeat = [[], [], [], []];
     for (const h of hs) { const beat = Math.min(3, Math.max(0, Math.floor((h.p + 0.25) / 4))); byBeat[beat].push(h); }
@@ -286,7 +294,8 @@ export function barToPattern(hits, bar, swing) {
         // two strokes: right on triplet points, or (2026-12-03, Rosanna's ghost 16T on 15-16 in a shuffle) both off
         // the 16th grid and near triplet points: straight 16ths can't put two strokes there
         const offGrid = x => nearest(x.q, grid).d > 0.2;
-        if (un.length && (hq.length >= 3 ? hq.every(x => d8(x) < 0.15) : hq.length === 2 && hq.every(x => d8(x) < 0.06 || (d8(x) < 0.12 && offGrid(x))))) {
+        if (un.length && (hq.length >= 3 ? hq.every(x => d8(x) < 0.15) : hq.length === 2 && hq.every(x => d8(x) < 0.06 || (d8(x) < (tripFeel ? 0.2 : 0.12) && offGrid(x))
+            || (tripFeel && d8(x) < 0.08)))) {
           const slot = [null, null, null];
           hq.forEach(x => { const i = TRIP8.reduce((bi, t, k) => (Math.abs(x.q - half - t) < Math.abs(x.q - half - TRIP8[bi]) ? k : bi), 0); if (!slot[i] || velRank(x.h.vel) > velRank(slot[i].vel)) slot[i] = x.h; });
           cells.push(tripCell(lane, beat * 4 + half, 't8', slot));
@@ -313,12 +322,20 @@ export function barToPattern(hits, bar, swing) {
         const d = y.q - x.q, ms = d * bar.step * 1000;
         if (ms >= 8 && ms <= 45 && (velRank(x.h.vel) < velRank(y.h.vel) || (x.h.levelDb || 0) < (y.h.levelDb || 0) - 3)) {
           y.orn = 'flam'; x.used = true;
-        } else if (d >= 0.3 && d <= 0.7 && (nearest(y.q, grid).d > 0.2 || nearest(x.q, grid).i === nearest(y.q, grid).i)) {
+        } else if (d >= 0.3 && d <= 0.7 && !(tripFeel && (isOff(x.q) || d > 0.45)) && (nearest(y.q, grid).d > 0.2 || nearest(x.q, grid).i === nearest(y.q, grid).i)) {
           x.orn = 'double'; x.vel2 = y.h.vel; y.used = true;
         }
       }
       for (const x of qs) {
         if (x.used) continue;
+        if (tripFeel && isOff(x.q) && !x.orn && /^snare/.test(lane) && ['gh', 'sf', 'n1'].includes(x.h.vel)) {   // a lone ghost snare on a triplet point: a one-note triplet (shuffled kicks and hats keep their 16ths)
+          const at = nearTrip(x.q + beat * 4), qq = x.q + beat * 4;
+          const useT8 = at.t8 <= at.t4 && at.t8 < 0.15, start = useT8 ? at.h2 : at.b4;
+          if ((useT8 ? at.t8 : at.t4) < 0.15 && start >= 0 && start < 16 && !cells.some(c => c.lane === lane && c.ornament && SPANS[c.ornament] > 1 && start >= c.step && start < c.step + SPANS[c.ornament])) {
+            const T = useT8 ? TRIP8 : TRIP4, k = T.reduce((bi, t, i) => (Math.abs(qq - start - t) < Math.abs(qq - start - T[bi]) ? i : bi), 0);
+            if (k > 0) { const slot = [null, null, null]; slot[k] = x.h; cells.push(tripCell(lane, start, useT8 ? 't8' : 't4', slot)); x.used = true; continue; }
+          }
+        }
         const n = nearest(x.q, grid);
         const step = Math.min(15, beat * 4 + n.i);   // a lone hit in 15.5-15.75 stays on 15 (the next bar starts at 15.75)
         if (step < 0) continue;

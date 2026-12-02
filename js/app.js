@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203i';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203i';
-import { detectGrid, barTimes } from './beats.js?b=20261203i';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203i';
-import { buildBank, bankFileName } from './bank.js?b=20261203i';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203i';
-import { oafHits, loadOaf } from './oaf.js?b=20261203i';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203i';
-import { denoise } from './denoise.js?b=20261203i';
-import { playability } from './playable.js?b=20261203i';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203i';
-import { percussionRoles, percParts } from './roles.js?b=20261203i';
-import { laneIcon } from './glyphs.js?b=20261203i';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203i';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203i';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203i';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203j';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203j';
+import { detectGrid, barTimes } from './beats.js?b=20261203j';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203j';
+import { buildBank, bankFileName } from './bank.js?b=20261203j';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203j';
+import { oafHits, loadOaf } from './oaf.js?b=20261203j';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203j';
+import { denoise } from './denoise.js?b=20261203j';
+import { playability } from './playable.js?b=20261203j';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203j';
+import { percussionRoles, percParts } from './roles.js?b=20261203j';
+import { laneIcon } from './glyphs.js?b=20261203j';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203j';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203j';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203j';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -930,6 +930,7 @@ function doubleStrokes(bars) {
   for (const h of S.hits) {
     const b = bars.find(x => h.time >= x.start - x.step / 4 && h.time < x.end - x.step / 4); if (!b) continue;
     if (!['snare', 'tom'].includes(h.cls)) continue;   // kick ring and hats/cymbals give false doubles
+    { const q = (h.time - b.start) / b.step; if (Math.abs(q - Math.round(q)) > 0.25) continue; }   // an off-grid ghost is a triplet note (Rosanna), not the start of a double
     const c = CLASSES.indexOf(h.cls), fr = (S.flux || []).find(r => h.time >= r.a && h.time < r.b); if (c < 0 || !fr) continue;
     const at = t => Math.round(t * FPS) - fr.f0, val = f => (f > 0 && f < fr.frames ? fr.data[f * 5 + c] : 0);
     const fh = at(h.time); let main = 0; for (let f = fh - 2; f <= fh + 2; f++) main = Math.max(main, val(f));
@@ -2056,7 +2057,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-03i';
+const BUILD = '2026-12-03j';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
