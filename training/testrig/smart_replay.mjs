@@ -90,7 +90,12 @@ if (!skip.has('echo')) {
 let r = null;
 if (!skip.has('tk')) {
   r = timekeeperLine(inR, all, { f0, frames: spec.frames, data: flux, hatDb, c: CLASSES.indexOf('hihat'), fps: FPS }, { voice: 'hhClosed' });
-  if (r) { const gone = new Set(r.drop); all = all.filter(h => !gone.has(h)).concat(r.add); console.log('timekeeper:', r.note, `(+${r.add.length} -${r.drop.length})`); }
+  if (r && r.add.length) {                                  // as js/app.js: not on the shaker's strokes
+    const shk = all.filter(h => h.cls === 'perc' && (h.perc || h.model) === 'shaker'), before = r.add.length;
+    r.add = r.add.filter(x => !shk.some(h => Math.abs(h.time - x.time) < 0.035));
+    if (r.add.length < before) r.note += `; ${before - r.add.length} on the shaker's strokes not added`;
+  }
+  if (r) { const gone = new Set(r.drop); all = all.filter(h => !gone.has(h)).concat(r.add); console.log('timekeeper:', r.note, `(+${r.add.length} -${r.drop.length})`, JSON.stringify(r.slots)); }
   else console.log('timekeeper: none');
 }
 stages.push(['after timekeeper', all]);

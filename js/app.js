@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202i';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202i';
-import { detectGrid, barTimes } from './beats.js?b=20261202i';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202i';
-import { buildBank, bankFileName } from './bank.js?b=20261202i';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202i';
-import { oafHits, loadOaf } from './oaf.js?b=20261202i';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202i';
-import { denoise } from './denoise.js?b=20261202i';
-import { playability } from './playable.js?b=20261202i';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261202i';
-import { percussionRoles, percParts } from './roles.js?b=20261202i';
-import { laneIcon } from './glyphs.js?b=20261202i';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202i';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202i';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202i';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202j';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202j';
+import { detectGrid, barTimes } from './beats.js?b=20261202j';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202j';
+import { buildBank, bankFileName } from './bank.js?b=20261202j';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202j';
+import { oafHits, loadOaf } from './oaf.js?b=20261202j';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202j';
+import { denoise } from './denoise.js?b=20261202j';
+import { playability } from './playable.js?b=20261202j';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261202j';
+import { percussionRoles, percParts } from './roles.js?b=20261202j';
+import { laneIcon } from './glyphs.js?b=20261202j';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202j';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202j';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202j';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1049,6 +1049,14 @@ function buildPatterns(force) {
     if (dup.size) { all = all.filter(h => !dup.has(h)); log(`${dup.size} hit(s) heard twice dropped (same drum 15–60 ms after a stronger one)`); }
     const r = timekeeperLine(inR, all, { f0: fr.f0, frames: fr.frames, data: fr.data, hatDb: fr.hatDb, c: CLASSES.indexOf('hihat'), fps: FPS },
                              { voice: pick });
+    // a shaker the transcriber heard is not a hat stroke it missed: the hat-band flux on those slots IS the shaker
+    // (Sade "Paradise", 2026-12-02: 16th shaker + a few hats; the line filled 27 "missed" hats on the shaker's 16ths)
+    if (r && r.add.length) {
+      const shk = all.filter(h => h.cls === 'perc' && (h.perc || h.model) === 'shaker');
+      const before = r.add.length;
+      r.add = r.add.filter(x => !shk.some(h => Math.abs(h.time - x.time) < 0.035));
+      if (r.add.length < before) r.note += `; ${before - r.add.length} on the shaker's strokes not added`;
+    }
     if (r) {
       const gone = new Set(r.drop);
       all = all.filter(h => !gone.has(h)).concat(r.add);
@@ -1992,7 +2000,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-02i';
+const BUILD = '2026-12-02j';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

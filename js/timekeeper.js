@@ -52,10 +52,12 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
   const masks = hits.filter(h => ['snare', 'cymbal'].includes(h.cls) && !(h.model && KEEP[h.model]));   // loud in the hat band (a kick isn't)
   const slots = [];
   for (let k = 0; k < n; k++) {
-    const ev = beats.map(([t0, len]) => { const t = t0 + k * len / n; return { t, v: val(t), masked: masks.some(m => Math.abs(m.time - t) < tol * 1.5) }; });
+    const ev = beats.map(([t0, len], i) => { const t = t0 + k * len / n; return { t, bar: Math.floor(i / 4), pos: (i % 4) * n + k, v: val(t), masked: masks.some(m => Math.abs(m.time - t) < tol * 1.5) }; });
     const clear = ev.filter(e => !e.masked);
     const heard = clear.filter(e => e.v > best.thr).length, share = clear.length ? heard / clear.length : 0;
-    slots.push({ k, share, mostlyMasked: clear.length < 0.3 * ev.length, on: share >= (opt.share ?? 0.6) && heard >= 2,
+    // how often did the TRANSCRIBER hear a timekeeper stroke (hat, ride, crash) on this slot?
+    const tHeard = beats.filter(([t0, len]) => hits.some(h => (voiceOf(h) || h.model === 'crash') && !h.inferred && Math.abs(h.time - (t0 + k * len / n)) < tol)).length / beats.length;
+    slots.push({ k, share, tShare: tHeard, mostlyMasked: clear.length < 0.3 * ev.length, on: share >= (opt.share ?? 0.6) && heard >= 2,
                  level: median(clear.filter(e => e.v > best.thr).map(e => e.v)), ev });
   }
   // a slot buried in almost every beat (the beat itself, under kick and snare) is still played when the rest of the
@@ -85,7 +87,17 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
     let p = -Infinity, pt = h.time; for (let d = -0.02; d <= 0.04; d += 0.01) { const v = hatDb(h.time + d); if (v !== null && v > p) { p = v; pt = h.time + d; } }
     const later = hatDb(pt + 0.2); return later === null || p - later < (opt.crashDrop ?? 7);
   };
-  const add = []; let revoiced = 0, filled = 0, heardN = 0, unCrashed = 0;
+  // 2026-12-02: a stroke is only added where the transcriber hears one at that point of the bar in at least half the
+  // other bars. Drummers repeat bars, not beats (Walking on the Moon: 17 hats added to a hat part that changes from
+  // beat to beat, which both transcribers had right; Vanns +8, Sade +8). The bars' own pattern decides.
+  const heardAt = new Map();
+  for (const s of slots) for (const e of s.ev) if (near(e.t).some(h => !h.inferred)) {
+    if (!heardAt.has(e.pos)) heardAt.set(e.pos, new Set()); heardAt.get(e.pos).add(e.bar);
+  }
+  const nBars = Math.ceil(beats.length / 4);
+  const barSays = e => { const hb = heardAt.get(e.pos); const others = hb ? [...hb].filter(b => b !== e.bar).length : 0;
+    return nBars > 1 && others >= Math.max(1, 0.5 * (nBars - 1)); };
+  const add = []; let revoiced = 0, filled = 0, heardN = 0, unCrashed = 0, notBar = 0;
   for (const s of line) for (const e of s.ev) {
     let crash = false;
     for (const h of hits) if ((h.model === 'crash' || h.lane === 'crash') && Math.abs(h.time - e.t) < tol) {
@@ -97,6 +109,9 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
       heardN++; continue;
     }
     if (crash) continue;                                     // the timekeeping hand is on the crash
+    // a stroke already a little off the grid (swung or pushed 16ths: Walking on the Moon) IS this slot's stroke
+    if (hits.some(h => voiceOf(h) && Math.abs(h.time - e.t) < 0.4 * beats[0][1] / n)) { heardN++; continue; }
+    if (!barSays(e)) { notBar++; continue; }
     if (e.v > best.thr) heardN++; else filled++;
     add.push({ time: e.t, cls, model: voice, lane, vel: e.v > best.thr ? velOf(e.v) : velOf(s.level), conf: 0, inferred: true,
                levelDb: 20 * Math.log10(Math.max(1e-6, e.v / top)) - 6 });
@@ -109,8 +124,8 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
     && !lineT.some(t => Math.abs(h.time - t) < tol));
   const names = n === 3 ? ['beat', 'trip 2', 'trip 3'] : n === 4 ? ['beat', 'e', '&', 'a'] : ['beat', '&'];
   const note = `Timekeeper: ${best.name} on ${lane} (${line.map(s => names[s.k]).join(' + ')} of each beat); `
-    + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${unCrashed} short "crash" stroke(s) put on the line, ${drop.length} quiet off-line one(s) dropped`;
-  return { add, drop, revoiced, unCrashed, grid: best.name, voice: lane, slots: slots.map(s => ({ k: s.k, share: +s.share.toFixed(2), on: s.on })), note };
+    + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${unCrashed} short "crash" stroke(s) put on the line, ${drop.length} quiet off-line one(s) dropped${notBar ? `, ${notBar} not added (not played there in the other bars)` : ''}`;
+  return { add, drop, revoiced, unCrashed, grid: best.name, voice: lane, slots: slots.map(s => ({ k: s.k, share: +s.share.toFixed(2), t: +s.tShare.toFixed(2), on: s.on })), note };
 }
 
 /** The same drum again 15-60 ms AFTER a stronger hit is the transcriber hearing one stroke twice (a flam's grace note
