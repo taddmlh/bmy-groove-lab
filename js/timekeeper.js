@@ -131,7 +131,7 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
     let k = 0; bars.forEach((b, j) => { if (j !== i && hits.some(o => o !== h && voiceOf(o) && !o.inferred && Math.abs(o.time - b.start - off) < 0.4 * barLen / 16)) k++; });
     return k >= Math.max(1, 0.5 * (bars.length - 1)); };
   const drop = quiet === null ? [] : hits.filter(h => voiceOf(h) && h.model !== 'hhOpen' && h.levelDb !== undefined && h.levelDb < quiet
-    && !lineT.some(t => Math.abs(h.time - t) < tol) && !repeats(h));
+    && !lineT.some(t => Math.abs(h.time - t) < tol) && !repeats(h) && (h.p ?? 0) < 0.9);   // a stroke the transcriber is sure of isn't bleed (Rosanna's shuffle notes, 2026-12-03)
   const names = n === 3 ? ['beat', 'trip 2', 'trip 3'] : n === 4 ? ['beat', 'e', '&', 'a'] : ['beat', '&'];
   const note = `Timekeeper: ${best.name} on ${lane} (${line.map(s => names[s.k]).join(' + ')} of each beat); `
     + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${unCrashed} short "crash" stroke(s) put on the line, ${drop.length} quiet off-line one(s) dropped${notBar ? `, ${notBar} not added (not played there in the other bars)` : ''}`;
