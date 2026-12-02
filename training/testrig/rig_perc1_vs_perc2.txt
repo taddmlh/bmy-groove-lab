@@ -1,0 +1,261 @@
+BMY TRANSCRIBER TEST RIG
+220 files: 11 grooves x 4 kits (drs, gogodze, muldjord, naked) x conditions. Conditions: dry, mixed, buzz, shaker, stem (buzz = snare wires rattling under each kick, not a snare hit; shaker = a shaker part added; right answer: BMY shaker, nothing for ADTOF; stem = mixed drums + a generated band, separated again by Demucs htdemucs, like a real song). Hit = within 50 ms. ADTOF has 5 classes (toms, hats, cymbals each one class).
+naked = held out of BMY training (never heard). Others: different performances, but kits BMY trained on.
+
+====================================================================================================
+ADTOF
+====================================================================================================
+OVERALL  F1 0.890  precision 0.879  recall 0.902   (tp 21655, false 2968, missed 2365)
+
+drum             drs   gogodze  muldjord     naked     dry   mixed    buzz  shaker    stem     all   false / missed
+kick            0.99      1.00      1.00      1.00    0.99    1.00    0.99    0.98    0.99    0.99     23 / 50  
+snare           0.96      0.92      0.91      0.97    0.94    0.94    0.84    0.92    0.95    0.92    412 / 335 
+tom             0.90      0.73      0.98      0.95    0.95    0.82    0.90    0.64    0.80    0.81    482 / 52  
+hihat           0.97      0.86      0.96      0.94    0.95    0.92    0.90    0.66    0.90    0.86   1625 / 1783
+cymbal          0.91      0.97      0.97      0.96    0.98    0.93    0.79    0.52    0.92    0.81    426 / 145 
+
+F1 by groove (all kits, both conditions):
+groove                kick   snare     tom   hihat  cymbal
+rock8                 1.00    0.96     x31    0.94        
+ghost16               1.00    0.92            0.95     x59
+kick_heavy            0.99    0.44    x194    0.87     x17
+shuffle_triplets      1.00    0.96     x44    0.95     x14
+open_close            1.00    0.99     x12    0.86      x2
+ride_jazz             1.00    1.00            0.10    0.88
+crash_accents         1.00    0.97      x3    0.89    1.00
+tom_fills             0.95    0.98    0.95    0.77    0.87
+rudiments             1.00    0.86     x52    0.60        
+linear_funk           1.00    0.97            0.81    x109
+isolated              0.91    0.69    0.80    0.50    0.75
+  (x N = N false hits where that drum never plays)
+
+False hits: what was really there (top 14):
+    758  hihat     reported where there was shaker
+    223  hihat     reported where there was kick
+    181  hihat     reported where there was nothing
+    173  cymbal    reported where there was shaker
+    159  snare     reported where there was hihat+kick
+    145  hihat     reported where there was snare
+    126  hihat     reported where there was kick+shaker
+    118  snare     reported where there was kick
+    104  tom       reported where there was hihat+kick
+    100  hihat     reported where there was shaker+snare
+     93  tom       reported where there was kick
+     87  cymbal    reported where there was hihat
+     83  tom       reported where there was hihat+shaker
+     68  snare     reported where there was hihat
+
+Snare by velocity (found / total):
+  ghost <50    746 / 880  (85%)
+  soft 50-89  1129 / 1220 (93%)
+  accent 90+  2150 / 2260 (95%)
+
+====================================================================================================
+perc1
+====================================================================================================
+OVERALL  F1 0.901  precision 0.921  recall 0.881   (tp 24983, false 2139, missed 3379)
+
+drum             drs   gogodze  muldjord     naked     dry   mixed    buzz  shaker    stem     all   false / missed
+kick            0.99      1.00      1.00      1.00    1.00    0.99    1.00    0.99    0.99    1.00     23 / 23  
+snare           0.98      0.99      0.98      0.98    0.99    0.98    0.98    0.97    0.96    0.97    118 / 104 
+tomHigh         0.96      1.00      0.97      0.72    0.89    0.90    0.95    0.83    0.85    0.89     63 / 24  
+tomMid          0.90      0.99      0.97      0.64    0.90    0.89    0.90    0.61    0.77    0.82     30 / 90  
+tomFloor        0.68      0.98      0.98      0.91    0.88    0.86    0.94    0.73    0.76    0.83    180 / 14  
+hhClosed        0.94      0.92      0.98      0.83    0.93    0.90    0.89    0.66    0.86    0.86    573 / 2590
+hhOpen          0.77      0.94      1.00      0.10    0.36    0.29    0.34    0.60    0.23    0.32    816 / 37  
+crash           0.84      0.90      0.93      0.74    0.88    0.83    0.87    0.72    0.83    0.83      6 / 60  
+ride            0.97      0.02      1.00      0.40    0.67    0.75    0.78    0.79    0.73    0.75     49 / 426 
+shaker             -         -         -         -    1.00    1.00    1.00    0.97    1.00    0.97    215 / 11  
+tambourine         -         -         -         -    1.00    1.00    1.00    1.00    1.00    1.00      0 / 0   
+bell               -      0.00         -      0.00    0.00    0.00    0.00    0.00    0.00    0.00     66 / 0   
+handDrum           -         -         -         -    1.00    1.00    1.00    1.00    1.00    1.00      0 / 0   
+wood               -         -         -         -    1.00    1.00    1.00    1.00    1.00    1.00      0 / 0   
+
+F1 by groove (all kits, both conditions):
+groove                kick   snare tomHigh  tomMid tomFloo hhClose  hhOpen   crash    ride  shaker tambour    bell handDru    wood
+rock8                 1.00    0.99                            0.94     x80                    0.98                                
+ghost16               1.00    0.96                            0.90    x147                    0.97              x6                
+kick_heavy            0.99    0.93      x3             x36    0.84    x135                    0.98                                
+shuffle_triplets      0.99    0.97                            0.92     x87      x1            0.98              x3                
+open_close            1.00    1.00                            0.83    0.71              x3    0.98              x6                
+ride_jazz             1.00    1.00                            0.47      x6      x2    0.78    0.97             x21                
+crash_accents         1.00    0.99                            0.89     x65    0.98     x11    0.96              x1                
+tom_fills             0.97    0.98    0.88    0.84    0.90    0.71     x25    0.97     x16    0.97                                
+rudiments             1.00    0.98              x1      x4    0.61      x5                    0.97                                
+linear_funk           1.00    0.97                     x33    0.88    x174                    0.97              x2                
+isolated              0.99    0.90    0.91    0.74    0.80    0.71    0.88    0.46    0.62    0.98             x27                
+  (x N = N false hits where that drum never plays)
+
+False hits: what was really there (top 14):
+    480  hhOpen    reported where there was hhClosed
+    252  hhOpen    reported where there was hhClosed+kick
+    209  shaker    reported where there was nothing
+    119  hhClosed  reported where there was nothing
+    116  hhClosed  reported where there was kick+ride
+    107  hhClosed  reported where there was ride
+     89  hhClosed  reported where there was kick
+     70  tomFloor  reported where there was kick
+     64  hhOpen    reported where there was hhClosed+snare
+     34  tomHigh   reported where there was tomMid
+     34  tomFloor  reported where there was tomMid
+     33  snare     reported where there was kick
+     32  hhClosed  reported where there was ride+snare
+     29  tomFloor  reported where there was shaker+tomMid
+
+Snare by velocity (found / total):
+  ghost <50    797 / 880  (91%)
+  soft 50-89  1205 / 1220 (99%)
+  accent 90+  2254 / 2260 (100%)
+
+====================================================================================================
+perc2
+====================================================================================================
+OVERALL  F1 0.893  precision 0.915  recall 0.873   (tp 24762, false 2307, missed 3600)
+
+drum             drs   gogodze  muldjord     naked     dry   mixed    buzz  shaker    stem     all   false / missed
+kick            0.99      1.00      1.00      1.00    1.00    1.00    1.00    0.99    0.99    1.00     23 / 14  
+snare           0.98      0.97      0.98      0.97    0.99    0.96    0.98    0.94    0.93    0.96    259 / 96  
+tomHigh         0.97      1.00      0.91      0.89    0.95    0.93    0.98    0.74    0.93    0.91     31 / 32  
+tomMid          0.88      1.00      0.93      0.64    0.85    0.84    0.85    0.65    0.78    0.80     75 / 73  
+tomFloor        0.77      0.99      0.96      0.56    0.83    0.83    0.81    0.63    0.71    0.76    180 / 77  
+hhClosed        0.94      0.92      0.97      0.85    0.93    0.91    0.89    0.56    0.86    0.84    777 / 2676
+hhOpen          0.73      1.00      1.00      0.16    0.44    0.42    0.56    0.61    0.30    0.44    453 / 45  
+crash           0.82      0.89      0.93      0.95    0.90    0.89    0.91    0.67    0.88    0.86     17 / 43  
+ride            0.97      0.11      1.00      0.04    0.66    0.68    0.81    0.78    0.66    0.72     88 / 435 
+shaker             -         -         -         -    1.00    1.00    1.00    0.96    0.00    0.96    230 / 109 
+tambourine         -         -         -         -    1.00    1.00    1.00    0.00    0.00    0.00     21 / 0   
+bell               -      0.00         -      0.00    0.00    0.00    0.00    0.00    0.00    0.00     70 / 0   
+handDrum           -         -         -         -    1.00    1.00    1.00    0.00    0.00    0.00     83 / 0   
+wood               -         -         -         -    1.00    1.00    1.00    1.00    1.00    1.00      0 / 0   
+
+F1 by groove (all kits, both conditions):
+groove                kick   snare tomHigh  tomMid tomFloo hhClose  hhOpen   crash    ride  shaker tambour    bell handDru    wood
+rock8                 1.00    0.99                            0.92     x39                    0.96                                
+ghost16               0.99    0.94                      x4    0.90     x81      x3            0.93      x1      x2                
+kick_heavy            0.99    0.80                     x59    0.85     x45                    0.96                      x1        
+shuffle_triplets      1.00    0.95                            0.93     x65                    0.96              x2      x4        
+open_close            1.00    0.96                      x7    0.84    0.80      x1            0.98      x7      x1     x12        
+ride_jazz             1.00    1.00                            0.44              x3    0.76    0.97             x34      x3        
+crash_accents         1.00    0.97                      x1    0.88     x37    0.96     x13    0.96      x7      x2                
+tom_fills             0.98    0.97    0.91    0.82    0.86    0.67     x13    0.94      x2    0.94      x5      x1      x8        
+rudiments             1.00    0.98                      x6    0.50                            0.97              x1     x50        
+linear_funk           1.00    0.96                     x12    0.85    x134                    0.96              x1      x5        
+isolated              1.00    0.86    0.91    0.68    0.72    0.70    0.88    0.68    0.58    0.98      x1     x26                
+  (x N = N false hits where that drum never plays)
+
+False hits: what was really there (top 14):
+    377  hhOpen    reported where there was hhClosed
+    176  shaker    reported where there was nothing
+    148  hhClosed  reported where there was kick
+    137  hhClosed  reported where there was shaker
+    120  hhClosed  reported where there was kick+ride
+    108  hhClosed  reported where there was nothing
+     98  hhClosed  reported where there was ride
+     63  hhOpen    reported where there was hhClosed+kick
+     55  tomMid    reported where there was tomFloor
+     52  snare     reported where there was hhClosed
+     51  hhClosed  reported where there was snare
+     50  tomFloor  reported where there was tomMid
+     49  tomFloor  reported where there was kick
+     45  snare     reported where there was nothing
+
+Snare by velocity (found / total):
+  ghost <50    809 / 880  (92%)
+  soft 50-89  1206 / 1220 (99%)
+  accent 90+  2249 / 2260 (100%)
+
+====================================================================================================
+perc1 (as 5 classes, like ADTOF)
+====================================================================================================
+OVERALL  F1 0.909  precision 0.940  recall 0.881   (tp 21151, false 1359, missed 2869)
+
+drum             drs   gogodze  muldjord     naked     dry   mixed    buzz  shaker    stem     all   false / missed
+kick            0.99      1.00      1.00      1.00    1.00    0.99    1.00    0.99    0.99    1.00     23 / 23  
+snare           0.98      0.99      0.98      0.98    0.99    0.98    0.98    0.97    0.96    0.97    118 / 104 
+tom             0.85      0.99      0.99      0.93    0.94    0.94    0.97    0.89    0.89    0.92    168 / 23  
+hihat           0.95      0.92      0.98      0.84    0.93    0.91    0.88    0.66    0.87    0.86   1006 / 2244
+cymbal          0.98      0.25      0.99      0.48    0.72    0.78    0.80    0.78    0.76    0.77     44 / 475 
+
+F1 by groove (all kits, both conditions):
+groove                kick   snare     tom   hihat  cymbal
+rock8                 1.00    0.99            0.94        
+ghost16               1.00    0.96            0.90        
+kick_heavy            0.99    0.93     x39    0.86        
+shuffle_triplets      0.99    0.97            0.92      x1
+open_close            1.00    1.00            0.86      x3
+ride_jazz             1.00    1.00            0.47    0.78
+crash_accents         1.00    0.99            0.89    0.92
+tom_fills             0.97    0.98    0.95    0.72    0.86
+rudiments             1.00    0.98      x5    0.62        
+linear_funk           1.00    0.97     x33    0.85        
+isolated              0.99    0.90    0.95    0.77    0.63
+  (x N = N false hits where that drum never plays)
+
+False hits: what was really there (top 14):
+    482  hihat     reported where there was nothing
+    141  hihat     reported where there was kick
+    119  hihat     reported where there was cymbal+kick
+    113  hihat     reported where there was cymbal
+     73  tom       reported where there was kick
+     44  tom       reported where there was nothing
+     40  hihat     reported where there was snare
+     33  snare     reported where there was kick
+     32  hihat     reported where there was cymbal+snare
+     24  hihat     reported where there was cymbal+shaker
+     21  snare     reported where there was hihat+shaker
+     21  snare     reported where there was hihat+kick
+     20  hihat     reported where there was cymbal+kick+shaker
+     13  kick      reported where there was hihat
+
+Snare by velocity (found / total):
+  ghost <50    797 / 880  (91%)
+  soft 50-89  1205 / 1220 (99%)
+  accent 90+  2254 / 2260 (100%)
+
+====================================================================================================
+perc2 (as 5 classes, like ADTOF)
+====================================================================================================
+OVERALL  F1 0.895  precision 0.927  recall 0.865   (tp 20788, false 1644, missed 3232)
+
+drum             drs   gogodze  muldjord     naked     dry   mixed    buzz  shaker    stem     all   false / missed
+kick            0.99      1.00      1.00      1.00    1.00    1.00    1.00    0.99    0.99    1.00     23 / 14  
+snare           0.98      0.97      0.98      0.97    0.99    0.96    0.98    0.94    0.93    0.96    259 / 96  
+tom             0.91      1.00      0.98      0.95    0.96    0.96    0.93    0.76    0.89    0.90    176 / 72  
+hihat           0.94      0.92      0.97      0.82    0.92    0.90    0.89    0.56    0.86    0.84   1097 / 2588
+cymbal          0.97      0.32      0.98      0.28    0.71    0.73    0.84    0.80    0.71    0.76     89 / 462 
+
+F1 by groove (all kits, both conditions):
+groove                kick   snare     tom   hihat  cymbal
+rock8                 1.00    0.99            0.91        
+ghost16               0.99    0.94      x4    0.89      x3
+kick_heavy            0.99    0.80     x59    0.85        
+shuffle_triplets      1.00    0.95            0.91        
+open_close            1.00    0.96      x7    0.84      x1
+ride_jazz             1.00    1.00            0.44    0.76
+crash_accents         1.00    0.97      x1    0.88    0.91
+tom_fills             0.98    0.97    0.94    0.68    0.92
+rudiments             1.00    0.98      x6    0.50        
+linear_funk           1.00    0.96     x12    0.84        
+isolated              1.00    0.86    0.92    0.76    0.68
+  (x N = N false hits where that drum never plays)
+
+False hits: what was really there (top 14):
+    401  hihat     reported where there was nothing
+    183  hihat     reported where there was kick
+    139  hihat     reported where there was shaker
+    124  hihat     reported where there was cymbal+kick
+    103  hihat     reported where there was cymbal
+     56  hihat     reported where there was snare
+     52  snare     reported where there was hihat
+     49  tom       reported where there was kick
+     45  snare     reported where there was nothing
+     45  tom       reported where there was nothing
+     45  snare     reported where there was kick
+     42  hihat     reported where there was cymbal+snare
+     42  cymbal    reported where there was shaker
+     41  snare     reported where there was hihat+kick
+
+Snare by velocity (found / total):
+  ghost <50    809 / 880  (92%)
+  soft 50-89  1206 / 1220 (99%)
+  accent 90+  2249 / 2260 (100%)
