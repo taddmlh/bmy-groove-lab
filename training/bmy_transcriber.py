@@ -397,9 +397,12 @@ AUX = {'shaker': [82, 70, 69], 'tambourine': [54], 'cowbell': [56], 'claves': [7
        'congas': [62, 63, 64], 'bongos': [60, 61], 'guiro': [73, 74], 'triangle': [81, 80], 'agogo': [67, 68]}
 
 
-def aux_percussion_midi(seconds: float, bpm: float, rnd: random.Random, t0: float = 0.0, feel: str | None = None, kinds=None):
+def aux_percussion_midi(seconds: float, bpm: float, rnd: random.Random, t0: float = 0.0, feel: str | None = None, kinds=None,
+                        kicks=()):
     """1-2 percussion parts locked to the groove's tempo: shaker-like on 8ths / 16ths / triplets, hand drums and
-    bells on sparser patterns. feel: 'straight', 'swing' (triplet) or None (random)."""
+    bells on sparser patterns. feel: 'straight', 'swing' (triplet) or None (random).
+    kicks (2026-12-02): kick times; a hand-drum part then often also lands ON the kick (a low conga under it, as in
+    Follow Me Home / Rosanna, where congas hidden by the kick went unheard)."""
     import pretty_midi
     pm = pretty_midi.PrettyMIDI(initial_tempo=bpm)
     ins = pretty_midi.Instrument(0, is_drum=True)
@@ -434,14 +437,26 @@ def aux_percussion_midi(seconds: float, bpm: float, rnd: random.Random, t0: floa
                 ins.notes.append(pretty_midi.Note(max(1, min(127, v)), p, max(0.0, tt), max(0.0, tt) + 0.08))
             k += 1
             t += step
+        if kind in ('congas', 'bongos') and kicks and rnd.random() < 0.5:
+            low = notes[-1]                                       # the lowest drum of the pair / three
+            share = rnd.uniform(0.5, 1.0)
+            for tk in kicks:
+                if tk < seconds and rnd.random() < share:
+                    tt = max(0.0, tk + rnd.uniform(-0.008, 0.008))
+                    ins.notes.append(pretty_midi.Note(max(1, min(127, base_vel + rnd.randint(-12, 6))), low, tt, tt + 0.08))
     pm.instruments.append(ins)
     return pm
 
 
-def render_aux(seconds: float, bpm: float, rnd: random.Random, sf2: str, t0: float = 0.0, feel: str | None = None, kinds=None):
-    """-> (audio, hits to label as (time, gm_note, velocity)); every note maps to a PERC class via PITCH_CLASS."""
-    pm = aux_percussion_midi(seconds, bpm, rnd, t0, feel, kinds)
+def render_aux(seconds: float, bpm: float, rnd: random.Random, sf2: str, t0: float = 0.0, feel: str | None = None, kinds=None,
+               kicks=(), vcsl=None, p_vcsl: float = 0.0):
+    """-> (audio, hits to label as (time, gm_note, velocity)); every note maps to a PERC class via PITCH_CLASS.
+    With vcsl (a VcslPercussion) the notes are played, p_vcsl of the time, by real recorded percussion instead of
+    GeneralUser GS's single set."""
+    pm = aux_percussion_midi(seconds, bpm, rnd, t0, feel, kinds, kicks)
     labels = sorted((round(n.start, 4), n.pitch, n.velocity) for n in pm.instruments[0].notes if n.pitch in PITCH_CLASS and n.start < seconds)
+    if vcsl is not None and rnd.random() < p_vcsl and all(p in vcsl.pools for _, p, _ in labels):
+        return vcsl.render(labels, seconds, rnd), labels
     with tempfile.NamedTemporaryFile(suffix='.mid', delete=False) as f:
         pm.write(f.name)
         path = f.name
@@ -449,6 +464,109 @@ def render_aux(seconds: float, bpm: float, rnd: random.Random, sf2: str, t0: flo
         return RENDER(path, sf2, seconds), labels
     finally:
         os.unlink(path)
+
+
+# ----------------------------------------------------------------------------- real percussion (VCSL, CC0)
+# 2026-12-02: the training shakers were ONE GeneralUser sample set, and on real stems BMY called hats "shaker"
+# (Cissy Strut) and missed a cabasa (EWTRTW). The Versilian Community Sample Library (github.com/sgossner/VCSL,
+# CC0 1.0) has real, multi-velocity, round-robin recordings of most of BMY's percussion. Only these folders are
+# fetched (git sparse checkout, ~130 MB). GM note -> (folder, file must match, file must not match).
+VCSL_REPO = 'https://github.com/sgossner/VCSL'
+_I, _M = 'Idiophones/Struck Idiophones/', 'Membranophones/Struck Membranophones/'
+VCSL_POOLS = {
+    82: [(_I + 'Shaker, Small', '', 'Roll'), (_I + 'Shaker, Large', '', 'Roll')],          # shaker
+    70: [(_I + 'Shaker, Small', '', 'Roll'), (_I + 'Shaker, Large', '', 'Roll')],          # maracas -> shakers
+    69: [(_I + 'Cabasa', '', '')],                                                         # cabasa (hits and rubs)
+    73: [(_I + 'Guiro', '', '')], 74: [(_I + 'Guiro', '', '')],
+    54: [(_I + f'Tambourine {n}', '', 'Roll|Shake') for n in ('1', '2', '3 - Legacy', '4 - Legacy', '5 - Legacy')],
+    56: [(_I + 'Cowbells', '', '')],
+    67: [(_I + 'Agogo Bells', 'High|agogo', '')], 68: [(_I + 'Agogo Bells', 'Low|agogo', '')],
+    81: [(_I + 'Triangles', '', 'Roll|HitM|FM')], 80: [(_I + 'Triangles', 'HitM|FM', 'Roll')],   # open / muted
+    75: [(_I + 'Claves', '', '')],
+    76: [(_I + 'Woodblock', '', '')], 77: [(_I + 'Woodblock', '', '')],
+    62: [(_M + 'Conga', 'Quinto', 'Roll')], 63: [(_M + 'Conga', '^Conga', 'Roll')], 64: [(_M + 'Conga', 'Tumba', 'Roll')],
+    60: [(_M + 'Bongos', 'BongoH', 'Roll')], 61: [(_M + 'Bongos', 'BongoL', 'Roll')],
+}
+
+
+def fetch_vcsl(dest: str) -> Path:
+    """Sparse clone of just the percussion folders above (resumes; no-op when present)."""
+    d = Path(dest)
+    folders = sorted({f for v in VCSL_POOLS.values() for f, _, _ in v})
+    if (d / folders[0]).exists() and all((d / f).exists() for f in folders):
+        return d
+    if not (d / '.git').exists():
+        subprocess.run(['git', 'clone', '-q', '--filter=blob:none', '--no-checkout', VCSL_REPO, str(d)], check=True)
+    subprocess.run(['git', '-C', str(d), 'config', 'gc.auto', '0'], check=True)
+    subprocess.run(['git', '-C', str(d), 'sparse-checkout', 'init', '--no-cone'], check=True)
+    (d / '.git' / 'info' / 'sparse-checkout').write_text(''.join(f'/{f}/\n' for f in folders))
+    subprocess.run(['git', '-C', str(d), 'checkout', '-q', 'HEAD'], check=True)
+    return d
+
+
+class VcslPercussion:
+    """Real percussion one-shots by GM note. Each sample: mono, peak-normalised, cut to start 2 ms before its onset
+    (so a label's time is the attack), at most 1.5 s. Within a clip each note sticks to one instrument (e.g.
+    'Tamb2', 'Cowbell1'), as a player sticks to one tambourine; round robins and velocity layers vary per hit."""
+
+    def __init__(self, root: str, fetch: bool = True):
+        import re
+        import soundfile as sf
+        root = fetch_vcsl(root) if fetch else Path(root)
+        self.pools = {}
+        for note, specs in VCSL_POOLS.items():
+            groups = {}
+            for folder, inc, exc in specs:
+                for f in sorted((root / folder).rglob('*.wav')):
+                    if inc and not re.search(inc, f.name) or exc and re.search(exc, f.name, re.I):
+                        continue
+                    groups.setdefault(folder + '/' + f.name.split('_')[0], []).append(f)
+            if groups:
+                self.pools[note] = groups
+        self._sf, self._cache = sf, {}
+
+    SHAKEN = {69, 70, 73, 74, 82}        # shaker, cabasa, guiro: the hit is the loudest moment of the gesture
+
+    def _load(self, f, at_peak=False):
+        key = (f, at_peak)
+        if key not in self._cache:
+            y, sr = self._sf.read(str(f), dtype='float32', always_2d=True)
+            y = y.mean(1)
+            if sr != SR:
+                from scipy.signal import resample_poly
+                y = resample_poly(y, SR, sr).astype(np.float32)
+            a = np.abs(y)
+            on = int(np.argmax(a > 0.05 * a.max())) if a.max() > 0 else 0
+            if at_peak:                           # a shake swells for 40-110 ms: label (and start) at its peak
+                env = np.convolve(a, np.ones(221) / 221, mode='same')
+                on = max(on, int(np.argmax(env)) - int(0.003 * SR))
+            y = y[max(0, on - int(0.002 * SR)):][:int(1.5 * SR)]
+            n = min(len(y), int(0.05 * SR))
+            y[len(y) - n:] *= np.linspace(1, 0, n, dtype=np.float32)
+            self._cache[key] = y / (np.abs(y).max() + 1e-9)
+        return self._cache[key]
+
+    def render(self, labels, seconds: float, rnd: random.Random) -> np.ndarray:
+        out = np.zeros(int(seconds * SR) + SR, np.float32)
+        pick = {}
+        for t, p, v in labels:
+            if p not in pick:
+                pick[p] = self.pools[p][rnd.choice(sorted(self.pools[p]))]
+            y = self._load(rnd.choice(pick[p]), p in self.SHAKEN) * (v / 127.0) ** 1.6
+            i = int(t * SR)
+            if i < len(out):
+                out[i:i + len(y)] += y[:len(out) - i]
+        return out[:int(seconds * SR)]
+
+
+_VCSL = None
+
+
+def vcsl_percussion(cfg):
+    global _VCSL
+    if _VCSL is None and cfg.p_vcsl > 0:
+        _VCSL = VcslPercussion(cfg.vcsl_dir)
+    return _VCSL
 
 
 # ----------------------------------------------------------------------------- augmentation (drums only)
@@ -553,6 +671,8 @@ class PrepConfig:
     p_gs_kit: float = 0.10              # re-render the performance through a GeneralUser GS kit
     p_buzz: float = 0.35                # snare-wire buzz on every kick (never labelled as snare)
     p_aux: float = 0.35                 # add auxiliary percussion parts (labelled as the PERC classes)
+    p_vcsl: float = 0.6                 # ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
+    vcsl_dir: str = '/content/vcsl'     # where VCSL's percussion folders are cloned (local disk)
     p_sfz_kit: float = 0.45             # ... or through a free multi-sampled acoustic kit (sfz_kits.KITS); the rest: E-GMD's TD-17 audio
     sfz_kits: tuple = ()                # which free kits ('' = all in sfz_kits.KITS)
     kit_dir: str = '/content/kits'      # where the free kits are cloned (local disk, not Drive)
@@ -624,7 +744,9 @@ def prepare(split: str, cfg: PrepConfig, egmd: EGMD, device: str = 'cuda', limit
             if rnd.random() < cfg.p_aux:                             # shaker, tambourine, bells, hand drums, woodblocks (labelled)
                 bpm_a = float(r['bpm']) if r.get('bpm') else rnd.uniform(70, 160)
                 t0 = min((h[0] for h in hits), default=0.0)
-                aux, aux_hits = render_aux(len(drums) / SR + 0.1, bpm_a, rnd, cfg.sf2, t0)
+                kicks = [h[0] for h in hits if PITCH_CLASS.get(h[1]) == 'kick']
+                aux, aux_hits = render_aux(len(drums) / SR + 0.1, bpm_a, rnd, cfg.sf2, t0, kicks=kicks,
+                                           vcsl=vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
                 hits = sorted(list(hits) + [h for h in aux_hits if h[0] < len(drums) / SR])
                 aux = np.pad(aux, (0, max(0, len(drums) - len(aux))))[:len(drums)]
                 aux = aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(drums ** 2)) * 10 ** (rnd.uniform(-18, -3) / 20)
