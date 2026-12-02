@@ -86,7 +86,8 @@ class DGKit:
             for f, _c in chans.values():
                 try:
                     import soundfile as sf
-                    return sf.info(str(f)).samplerate
+                    g = f if f.exists() else f.with_name(f'{f.stem}.1.flac')     # compact copy (compact_drumgizmo.py)
+                    return sf.info(str(g)).samplerate
                 except Exception:
                     with wave.open(str(f)) as w:
                         return w.getframerate()
@@ -113,10 +114,14 @@ class DGKit:
             if o not in chans:
                 cols.append(None); continue
             f, c = chans[o]
-            if f not in cache:
-                cache[f] = read_wav(f)[0]
-            cols.append(cache[f][:, c])
-        n = max(len(c) for c in cols if c is not None)
+            if f.exists():
+                if f not in cache:
+                    cache[f] = read_wav(f)[0]
+                cols.append(cache[f][:, c])
+            else:                                          # compact copy: one FLAC per channel, maybe left out
+                g = f.with_name(f'{f.stem}.{c + 1}.flac')
+                cols.append(read_wav(g)[0][:, 0] if g.exists() else None)
+        n = max((len(c) for c in cols if c is not None), default=1)
         return np.stack([np.pad(c, (0, n - len(c))) if c is not None else np.zeros(n, np.float32) for c in cols], 1)
 
 
