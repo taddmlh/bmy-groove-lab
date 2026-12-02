@@ -16,7 +16,7 @@ use the GeneralUser percussion.
 - `kit/101/` **Big Rusty Drums**: Karoryfer Samples, CC0 1.0 (no credit needed). https://github.com/sfzinstruments/karoryfer.big-rusty-drums
 - `kit/102/` **DRSKit**: DrumGizmo team, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:drskit
 - `kit/103/` **MuldjordKit3**: Lars Muldjord / DrumGizmo, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:muldjordkit (no side stick of its own: DRS's, levelled to Muldjord's snare)
-- `kit/104/` **CrocellKit 1.1**: DrumGizmo / Lars Muldjord, recorded at JBOSound, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit
+- `kit/104/` **CrocellKit 1.1**: DrumGizmo / Lars Muldjord, recorded at JBOSound, CC BY 4.0 (credit needed). https://drumgizmo.org/wiki/doku.php?id=kits:crocellkit (side stick: DRS's; Crocell's SnareRim isn't a side stick)
 
 Since 2026-12-01, 102–104 are rendered by `tools/render_drumgizmo.py --recipe` from the kits' full multichannel
 DrumGizmo releases (sample chosen by DrumGizmo's per-hit power), stereo, 6 layers here and 12 in BMY-Kits.sf2. All

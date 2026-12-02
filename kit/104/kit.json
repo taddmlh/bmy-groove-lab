@@ -48,32 +48,32 @@
    "layers": [
     [
      0,
-     14904
+     7951
     ],
     [
-     14904,
-     16249
+     7951,
+     10491
     ],
     [
-     31153,
-     15520
+     18442,
+     9839
     ],
     [
-     46673,
-     22662
+     28281,
+     10162
     ],
     [
-     69335,
-     19701
+     38443,
+     11811
     ],
     [
-     89036,
-     16423
+     50254,
+     11794
     ]
    ],
-   "source": "SnareRim",
+   "source": "DRS Snare_rim (borrowed: Crocell has no sidestick)",
    "exclusiveClass": 0,
-   "trimDb": 11.4
+   "trimDb": 9.8
   },
   "snare": {
    "note": 38,
