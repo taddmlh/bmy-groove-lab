@@ -1,17 +1,19 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261202f';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261202g';
 
+// 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
+// colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
 export const LANES = [   // BMY grid order, top to bottom
   { role: 'crash', name: 'Crash', color: '#d9b326' },
-  { role: 'openHat', name: 'Open Hat', color: '#ec8a2c' },
-  { role: 'closedHat', name: 'Closed Hat', color: '#ec8a2c' },
+  { role: 'openHat', name: 'Open Hat', color: '#ff9500' },
+  { role: 'closedHat', name: 'Closed Hat', color: '#ff9500' },
   { role: 'snare', name: 'Snare', color: '#3373e6' },
   { role: 'snareAlt', name: 'Rimshot', color: '#59a6f2' },
-  { role: 'kick', name: 'Kick', color: '#a61a1a' },
   { role: 'tomHigh', name: 'Hi Tom', color: '#994dbf' },
   { role: 'tomMid', name: 'Mid Tom', color: '#994dbf' },
   { role: 'tomFloor', name: 'Floor Tom', color: '#994dbf' },
+  { role: 'kick', name: 'Kick', color: '#a61a1a' },
   { role: 'oneShotA', name: 'One-Shot A', color: '#33b34d' },
   { role: 'oneShotB', name: 'One-Shot B', color: '#33b34d' },
   { role: 'oneShotC', name: 'One-Shot C', color: '#33b34d' }

@@ -40,7 +40,7 @@ export function buildBank({ name, patterns, swing, bpm, oneShots }) {
         id: 'user.pattern.' + uuid(),
         name: (p.name || `Bar ${i + 1}`).trim() || `Bar ${i + 1}`,
         cells,
-        settings: { swing: sw, values: { hatUseAlt: p.hatUseAlt ? 1 : 0, snareUseAlt: 0 }, tempoMode: 'follow' }
+        settings: { swing: sw, values: { hatUseAlt: p.hatUseAlt ? 1 : 0, snareUseAlt: p.snareUseAlt ? 1 : 0 }, tempoMode: 'follow' }
       };
     })
   };

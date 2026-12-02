@@ -1,5 +1,5 @@
 // Tiny drum synth for auditioning a BMY-style pattern (not a kit: just enough to check timing).
-import { VEL_MIDI } from './transcribe.js?b=20261202f';
+import { VEL_MIDI } from './transcribe.js?b=20261202g';
 const SR = 44100;
 
 const voices = {};
@@ -29,7 +29,7 @@ function voice(kind) {
   }
   return (voices[kind] = o);
 }
-const LANE_VOICE = { kick: 'kick', snare: 'snare', snareAlt: 'rim', closedHat: 'hat', openHat: 'ohat', tomHigh: 'tomHigh',
+const LANE_VOICE = { kick: 'kick', snare: 'snare', snareAlt: 'rim', sidestick: 'rim', closedHat: 'hat', openHat: 'ohat', tomHigh: 'tomHigh',
   tomMid: 'tomMid', tomFloor: 'tomFloor', crash: 'crash', oneShotA: 'shot', oneShotB: 'shot', oneShotC: 'shot' };
 const SPAN = { t4: 4, t8: 2, t16: 1 };
 
@@ -44,8 +44,9 @@ export function patternEvents(pattern, swing) {
   };
   const ev = [];
   for (const c of pattern.cells) {
-    const kitLane = c.lane === 'closedHat' && pattern.hatUseAlt ? 'ride' : c.lane;
-    const lane = c.lane === 'closedHat' && pattern.hatUseAlt ? 'ride' : LANE_VOICE[c.lane];
+    const alt = c.lane === 'closedHat' && pattern.hatUseAlt ? 'ride' : c.lane === 'snare' && pattern.snareUseAlt ? 'sidestick' : null;   // BMY's lane alts
+    const kitLane = alt || c.lane;
+    const lane = alt === 'ride' ? 'ride' : LANE_VOICE[kitLane];
     if (c.ornament && SPAN[c.ornament]) {
       const span = SPAN[c.ornament], bits = c.tripletPattern || '111';
       const vels = [c.velocity, c.note2Velocity || c.velocity, c.note3Velocity || c.velocity];
@@ -119,7 +120,7 @@ export function audition(ctx, lane, vel = 'n2') {
   const g = ctx.createGain(); g.gain.value = snd.gain; n.connect(g); g.connect(ctx.destination); n.start();
 }
 const KIT_LANE = { closedHat: 'closedHat', openHat: 'openHat', snare: 'snare', snareAlt: 'snareAlt', kick: 'kick', crash: 'crash',
-  tomHigh: 'tomHigh', tomMid: 'tomMid', tomFloor: 'tomFloor', oneShotA: 'oneShotA', oneShotB: 'oneShotB', oneShotC: 'oneShotC', ride: 'ride' };
+  tomHigh: 'tomHigh', tomMid: 'tomMid', tomFloor: 'tomFloor', oneShotA: 'oneShotA', oneShotB: 'oneShotB', oneShotC: 'oneShotC', ride: 'ride', sidestick: 'sidestick' };
 
 // One-shot lanes play the percussion the transcriber heard (Standard kit samples 'gm<note>'), else the kit's own.
 let SHOT_GM = {};
