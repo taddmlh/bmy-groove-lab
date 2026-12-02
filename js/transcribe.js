@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203d';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203e';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -136,6 +136,43 @@ function tomLanes(hits) {
   } else roles = groups.length === 2 ? ['tomFloor', 'tomHigh'] : ['tomFloor', 'tomMid', 'tomHigh'];
   groups.forEach((g, i) => g.forEach(p => map.set(p, roles[i])));
   return map;
+}
+
+/** One hat, one state (Matt, Superstition 2026-12-03: "you can't have an open and a closed hat on the same step …
+ *  keep open hat on 3 and 11 and a closed hat on 4 and 12, which mutes the open hat"). BMY's model often reports both
+ *  states at one stroke, and the hat's ring alone (describeHits' decay) doesn't separate them in a mix. So, per stroke:
+ *   1. Where the bars repeat (>= 2 bars), a stroke with an "open" call is open when that step of the bar is called open
+ *      in more than half the bars that play a hat there; otherwise closed. (One bar: open when it rings, decay > 0.2.)
+ *   2. A hat can't open again a 16th after it opened: the next stroke within ~1.6 steps closes it (the choke).
+ *  Hits dropped are flagged h.gone; the kept one gets open true/false. -> number of changes */
+export function resolveHats(hits, bars = []) {
+  let n = 0;
+  const hats = hits.filter(h => h.cls === 'hihat' && !h.gone).sort((a, b) => a.time - b.time);
+  const strokes = [];                                       // strokes: hats within 30 ms are one stroke
+  for (const h of hats) { const last = strokes[strokes.length - 1]; if (last && h.time - last.t < 0.03) last.hs.push(h); else strokes.push({ t: h.time, hs: [h] }); }
+  const where = t => { for (let i = 0; i < bars.length; i++) { const b = bars[i]; if (t >= b.start - b.step / 2 && t < b.end - b.step / 2) return { bar: i, pos: ((Math.round((t - b.start) / b.step) % 16) + 16) % 16, step: b.step }; } return null; };
+  const isOpen = h => h.open === true || h.model === 'hhOpen';
+  const openAt = {}, hatAt = {};
+  for (const s of strokes) { s.w = where(s.t); s.cand = s.hs.some(isOpen); if (!s.w) continue;
+    (hatAt[s.w.pos] = hatAt[s.w.pos] || new Set()).add(s.w.bar); if (s.cand) (openAt[s.w.pos] = openAt[s.w.pos] || new Set()).add(s.w.bar); }
+  const nBars = new Set(strokes.filter(s => s.w).map(s => s.w.bar)).size;
+  let prev = null;
+  for (const s of strokes) {
+    let open = false;
+    if (s.cand) {
+      if (s.w && nBars >= 2) open = (openAt[s.w.pos]?.size || 0) > 0.5 * (hatAt[s.w.pos]?.size || 1);
+      else { const o = s.hs.find(isOpen); open = o.decay === undefined ? true : o.decay > 0.2 || s.hs.length === 1; }
+    }
+    if (open && prev && prev.open && s.t - prev.t <= 1.6 * (s.w ? s.w.step : 0.15)) open = false;   // the choke (1.6: swung or pushed 16ths)
+    s.open = open;
+    // keep one hit for the stroke, in the decided state
+    const keep = s.hs.find(h => isOpen(h) === open) || s.hs[0];
+    for (const h of s.hs) if (h !== keep) { h.gone = true; n++; }
+    if (isOpen(keep) !== open) n++;
+    keep.open = open; keep.model = open ? 'hhOpen' : 'hhClosed';
+    prev = s;
+  }
+  return n;
 }
 
 export function assignLanes(hits, bars) {
