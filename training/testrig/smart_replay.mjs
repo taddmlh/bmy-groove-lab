@@ -139,7 +139,8 @@ if (rest.includes('--doubles')) {
     const around = []; for (let f = n0; f <= n1; f++) if (Math.abs(f - pf) > 1) around.push(val(f));
     around.sort((x, y) => x - y); const floor = around.length ? around[Math.floor(around.length / 2)] : 0;
     const onKick = all.some(k => k.cls === 'kick' && Math.abs(k.time - h.time) < 0.03);
-    const hit = pf > 0 && pk > (onKick ? 0.35 : 0.2) * main && pk > 2.8 * floor + 0.25;   // as js/app.js doubleStrokes
+    const other = all.some(o => o.cls !== h.cls && o.cls !== 'hihat' && Math.abs(o.time - (pf + f0) / FPS) < 0.03);
+    const hit = pf > 0 && !other && pk > (onKick ? 0.35 : 0.2) * main && pk > 2.8 * floor + 0.25;   // as js/app.js doubleStrokes
     const others = all.filter(o => o !== h && Math.abs(o.time - h.time) < 0.03).map(o => o.model || o.cls);
     console.log(`${h.cls} ${h.time.toFixed(3)} with [${others}] main ${main.toFixed(2)} second ${pk.toFixed(2)} at +${((pf + f0) / FPS - h.time).toFixed(3)} s floor ${floor.toFixed(2)} -> ${hit ? 'DOUBLE' : '-'}`);
   }

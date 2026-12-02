@@ -301,9 +301,11 @@ export function instrumentCheck(hits, spec, opt = {}) {
   const lowPeak = t => { const r = riseAt(t, LOW); if (!r) return null; let b = 0; r.forEach((v, i) => { if (v > r[b]) b = i; }); return spec.freq[LOW[b]]; };
   const notes = [], relabel = [], drop = [];
   // 2026-12-02: only when the transcriber heard a conga part of its own (opt.congaPart, js/roles.js percParts);
-  // otherwise a wire-less "snare" or ring-less "tom" is the kit misheard, not a conga (Vanns, kit-only: 16 congas)
+  // otherwise it stays what the transcriber said (Vanns, kit-only: 16 congas). Dropping them instead was tried and
+  // lost real ghost snares and drags (Champ Supernova, 2026-12-03: 7 dropped, the double on step 16 with them).
   const congaPart = opt.congaPart ?? true;
-  const toConga = h => { if (!congaPart) { drop.push(h); return; } h.cls = 'perc'; h.perc = 'handDrum'; h.model = 'handDrum'; h.lane = undefined; h.pitch = lowPeak(h.time) || h.pitch; h.relabelled = true; relabel.push(h); };
+  let kept = 0;
+  const toConga = h => { if (!congaPart) { kept++; return; } h.cls = 'perc'; h.perc = 'handDrum'; h.model = 'handDrum'; h.lane = undefined; h.pitch = lowPeak(h.time) || h.pitch; h.relabelled = true; relabel.push(h); };
 
   // A snare has wires: its 3-10 kHz rise keeps up with its body (150-1000 Hz) at ANY volume. A conga's body rises
   // with almost no wire. Both tests: quiet in the wire band next to the song's clear snares (10 dB+ down), AND
@@ -324,7 +326,8 @@ export function instrumentCheck(hits, spec, opt = {}) {
       // on the kick: a conga when it sounds at the congas' pitch (Follow Me Home beat 3), else the kick heard twice
       const cp = median(relabel.map(h => h.pitch).filter(Boolean));
       for (const h of later) { const p = lowPeak(h.time); if (cp && p && p > cp / 1.3 && p < cp * 1.3) { toConga(h); nc++; } else { drop.push(h); nk++; } }
-      if (nc || nk) notes.push(`${nc} "snare" hit(s) without snare wires ${congaPart ? 'heard as conga' : 'dropped (no conga part in the song)'}${nk ? `, ${nk} on the kick dropped` : ''}`);
+      if (nc || nk) notes.push(congaPart ? `${nc} "snare" hit(s) without snare wires heard as conga${nk ? `, ${nk} on the kick dropped` : ''}`
+        : `${nk} "snare" hit(s) on the kick dropped (the kick heard twice)${kept ? `; ${kept} quiet wire-less one(s) kept as snares (no conga part in the song)` : ''}`);
     }
   }
   // a tom rings; a conga's tone is gone in a moment. When the song has a conga (3+ found above), a "tom" whose

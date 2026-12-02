@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203b';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203b';
-import { detectGrid, barTimes } from './beats.js?b=20261203b';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261203b';
-import { buildBank, bankFileName } from './bank.js?b=20261203b';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203b';
-import { oafHits, loadOaf } from './oaf.js?b=20261203b';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203b';
-import { denoise } from './denoise.js?b=20261203b';
-import { playability } from './playable.js?b=20261203b';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203b';
-import { percussionRoles, percParts } from './roles.js?b=20261203b';
-import { laneIcon } from './glyphs.js?b=20261203b';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203b';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203b';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203b';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203c';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203c';
+import { detectGrid, barTimes } from './beats.js?b=20261203c';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261203c';
+import { buildBank, bankFileName } from './bank.js?b=20261203c';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203c';
+import { oafHits, loadOaf } from './oaf.js?b=20261203c';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203c';
+import { denoise } from './denoise.js?b=20261203c';
+import { playability } from './playable.js?b=20261203c';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203c';
+import { percussionRoles, percParts } from './roles.js?b=20261203c';
+import { laneIcon } from './glyphs.js?b=20261203c';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203c';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203c';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203c';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -942,7 +942,8 @@ function doubleStrokes(bars) {
     // shows a ripple ~60 ms on at 7-11 % of its peak, and a kick under the stroke (its ring is in the same bands)
     // pushes that to 14-20 %. So a second stroke must be 20 % of the first, and 35 % when a kick lands with it.
     const onKick = S.hits.some(k => k.cls === 'kick' && Math.abs(k.time - h.time) < 0.03);
-    if (pf > 0 && pk > (onKick ? 0.35 : 0.2) * main && pk > 2.8 * floor + 0.25 && !S.hits.concat(out).some(o => o.cls === h.cls && Math.abs(o.time - t) < 0.3 * b.step))   // once only (two hits can see the same stroke)
+    const other = S.hits.some(o => o.cls !== h.cls && o.cls !== 'hihat' && Math.abs(o.time - (pf + fr.f0) / FPS) < 0.03);   // that jump is another drum's stroke (a kick, the next downbeat)
+    if (pf > 0 && !other && pk > (onKick ? 0.35 : 0.2) * main && pk > 2.8 * floor + 0.25 && !S.hits.concat(out).some(o => o.cls === h.cls && Math.abs(o.time - t) < 0.3 * b.step))   // once only (two hits can see the same stroke)
       out.push({ time: t, cls: h.cls, lane: h.lane, vel: 'sf', levelDb: (h.levelDb || 0) - 10, ghost: true });
   }
   return out;
@@ -2000,7 +2001,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-03b';
+const BUILD = '2026-12-03c';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
