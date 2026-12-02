@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203c';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203c';
-import { detectGrid, barTimes } from './beats.js?b=20261203c';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261203c';
-import { buildBank, bankFileName } from './bank.js?b=20261203c';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203c';
-import { oafHits, loadOaf } from './oaf.js?b=20261203c';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203c';
-import { denoise } from './denoise.js?b=20261203c';
-import { playability } from './playable.js?b=20261203c';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203c';
-import { percussionRoles, percParts } from './roles.js?b=20261203c';
-import { laneIcon } from './glyphs.js?b=20261203c';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203c';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203c';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203c';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203d';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203d';
+import { detectGrid, barTimes } from './beats.js?b=20261203d';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261203d';
+import { buildBank, bankFileName } from './bank.js?b=20261203d';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203d';
+import { oafHits, loadOaf } from './oaf.js?b=20261203d';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203d';
+import { denoise } from './denoise.js?b=20261203d';
+import { playability } from './playable.js?b=20261203d';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203d';
+import { percussionRoles, percParts } from './roles.js?b=20261203d';
+import { laneIcon } from './glyphs.js?b=20261203d';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203d';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203d';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203d';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1604,9 +1604,24 @@ async function runExam() {
       const other = r.other.length ? `(other heard: ${[...new Set(r.other)].join('+')})` : '(other heard nothing)';
       L.push(`${w.label}  ${r.t.toFixed(3).padStart(8)} s  ${r.drum.padEnd(7)} ${r.who.padEnd(10)}${r.bmy ? ` [${r.bmy}]` : ''}  ${db(r.t).toFixed(0).padStart(4)} dB  ${other}   ?`);
     }
+    // 2026-12-03: the grid as it stands, with the user's own corrections (edited = changed by hand), so an exam can
+    // carry "what I believe is correct" (Matt, Superstition)
+    const grid = [...S.patterns.entries()].sort((x, y) => x[0] - y[0]).map(([i, p]) => ({
+      bar: barNo(i), start: +S.bars[i].start.toFixed(4), edited: !!p.edited, hatUseAlt: p.hatUseAlt ? 1 : 0, snareUseAlt: p.snareUseAlt ? 1 : 0,
+      cells: p.cells.map(c => ({ lane: c.lane, step: c.step, velocity: c.velocity, ...(c.ornament ? { ornament: c.ornament } : {}), ...(c.tripletPattern ? { tripletPattern: c.tripletPattern } : {}) })) }));
+    if (grid.length) {
+      L.push('', `GRID (${grid.filter(g => g.edited).length ? 'includes YOUR corrections' : 'as transcribed'}): step numbers 1-16 per lane`);
+      for (const g of grid) {
+        L.push(`bar ${g.bar}${g.edited ? ' (edited by you)' : ''}${g.hatUseAlt ? ', hat lane plays ride' : ''}${g.snareUseAlt ? ', snare lane plays side stick' : ''}`);
+        for (const l of LANES) {
+          const cs = g.cells.filter(c => c.lane === l.role).sort((x, y) => x.step - y.step);
+          if (cs.length) L.push(`  ${l.name.padEnd(11)} ${cs.map(c => `${c.step + 1}${c.ornament ? `(${c.ornament})` : ''}:${c.velocity}`).join(' ')}`);
+        }
+      }
+    }
     const base = `${S.name} exam ${new Date().toISOString().slice(0, 10)}`;
     const json = { song: S.name, build: BUILD, bmyModel: BMYT_V, bpm: S.grid.bpm, bars: S.bars.map(b => +b.start.toFixed(4)), barSec: barSec(),
-      firstBar: S.bars.findIndex(b => b.start >= -0.1), regions, tol: EX_TOL, adtof: A, bmy: B, summary: sum, stem: `${base}.wav`, stemStart: regions[0][0] };
+      firstBar: S.bars.findIndex(b => b.start >= -0.1), regions, tol: EX_TOL, adtof: A, bmy: B, summary: sum, stem: `${base}.wav`, stemStart: regions[0][0], grid };
     const a0 = regions[0][0], a1 = regions[regions.length - 1][1], s0 = Math.floor(a0 * SR), s1 = Math.min(S.drumMono.length, Math.floor(a1 * SR));
     const buf = audioCtx().createBuffer(1, s1 - s0, SR); buf.getChannelData(0).set(S.drumMono.subarray(s0, s1));
     const files = [new File([L.join('\n')], `${base}.txt`, { type: 'text/plain' }), new File([JSON.stringify(json)], `${base}.json`, { type: 'application/json' }),
@@ -2001,7 +2016,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-03c';
+const BUILD = '2026-12-03d';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
