@@ -262,6 +262,172 @@ def drums_through_sfz(hits, seconds: float, rnd: random.Random, cfg, split: str 
     return y.astype(np.float32), played
 
 
+# ----------------------------------------------------------------------------- DrumGizmo kits, random mic mixes
+# 2026-12-02: the real-song gap is in the sounds (rig 'stem' condition), and a real record is a MIX of many mics.
+# DrumGizmo's DRSKit and MuldjordKit3 (CC BY 4.0) come with every microphone (13 / 15 channels: close mics,
+# overheads, room). Each clip gets its own mix: random levels per mic role, sometimes close mics only or room-heavy,
+# bottom snare / second kick mic sometimes polarity-flipped. Compact copies (tools/compact_drumgizmo.py: one FLAC per
+# mic) are zipped in Drive > BMY_Transcriber > drumgizmo; Colab unzips them to local disk.
+DG_KITS = {
+    'DRSKit': {
+        36: ['Kdrum_with_contact', 'Kdrum_without_contact'], 35: ['Kdrum_with_contact', 'Kdrum_without_contact'],
+        38: ['Snare'], 40: ['Snare'], 37: ['Snare_rim'],
+        48: ['Tom1'], 50: ['Tom1'], 45: ['Tom2'], 47: ['Tom2'], 43: ['Tom3'], 41: ['Tom3'], 58: ['Tom3'],
+        42: ['Hihat_closed', 'Hihat_closed_shank'], 22: ['Hihat_closed', 'Hihat_closed_shank'], 44: ['Hihat_foot'],
+        46: ['Hihat_open', 'Hihat_open_tip', 'Hihat_semi_open'], 26: ['Hihat_open', 'Hihat_open_tip', 'Hihat_semi_open'],
+        49: ['Crash_left_tip', 'Crash_left_shank'], 55: ['Crash_left_tip', 'Crash_left_shank'],
+        57: ['Crash_right_tip', 'Crash_right_shank'], 52: ['Crash_right_tip', 'Crash_right_shank'],
+        51: ['Ride_tip', 'Ride_shank'], 59: ['Ride_tip', 'Ride_shank'], 53: ['Ride_tip_bell', 'Ride_shank_bell'],
+    },
+    'MuldjordKit3': {
+        36: ['KdrumR', 'KdrumL'], 35: ['KdrumR', 'KdrumL'], 38: ['Snare'], 40: ['Snare'],
+        48: ['Tom1'], 50: ['Tom1'], 45: ['Tom2', 'Tom3'], 47: ['Tom2'], 43: ['Tom3', 'Tom4'], 41: ['Tom4'], 58: ['Tom4'],
+        42: ['HihatClosed'], 22: ['HihatClosed'], 44: ['HihatClosed'], 46: ['HihatOpen'], 26: ['HihatOpen'],
+        49: ['CrashL'], 55: ['CrashL'], 57: ['CrashR'], 52: ['China'],
+        51: ['RideR', 'RideL'], 59: ['RideR', 'RideL'], 53: ['RideRBell', 'RideLBell'],
+    },
+}
+HATS = {42, 22, 44, 46, 26}
+
+
+def mic_role(name: str):
+    n = name.lower()
+    if 'trigger' in n:
+        return None
+    if 'kdrum' in n or 'kick' in n:
+        return 'kick'
+    if 'snare' in n:
+        return 'snareBottom' if 'bottom' in n else 'snareTop'
+    if 'hihat' in n:
+        return 'hihat'
+    if 'ride' in n:
+        return 'ride'
+    if n.startswith('oh'):
+        return 'oh'
+    if n.startswith('amb'):
+        return 'amb'
+    if 'tom' in n:
+        return 'tom'
+    return None
+
+
+def random_mic_mix(channels, rnd: random.Random):
+    """-> mono weight per channel: one random engineer's mix of the kit."""
+    base = {'kick': (-6, 3), 'snareTop': (-6, 3), 'snareBottom': (-18, -3), 'tom': (-9, 3), 'hihat': (-15, 0),
+            'ride': (-15, 0), 'oh': (-9, 3), 'amb': (-18, 3)}
+    style = rnd.random()
+    w = np.zeros(len(channels), np.float32)
+    flip_kick2 = rnd.random() < 0.3
+    seen_kick = False
+    for i, c in enumerate(channels):
+        r = mic_role(c)
+        if r is None:
+            continue
+        db = rnd.uniform(*base[r])
+        if style < 0.15 and r in ('oh', 'amb'):
+            db -= 24                                   # close mics only (a dry, modern close-miked sound)
+        elif style > 0.85 and r == 'amb':
+            db += 6                                    # room-heavy
+        g = 10 ** (db / 20)
+        if r == 'snareBottom' and rnd.random() < 0.5:
+            g = -g
+        if r == 'kick':
+            if seen_kick and flip_kick2:
+                g = -g
+            seen_kick = True
+        w[i] = g
+    return w
+
+
+class DgTrainKit:
+    """A DrumGizmo kit for training: samples cached per hit as float32 [n, channels] (LRU by bytes)."""
+
+    def __init__(self, path: str, notes: dict, cache_mb: int = 1500):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
+        from render_drumgizmo import DGKit
+        self.kit, self.notes = DGKit(path), notes
+        self.samples = {n: self.kit.samples(n) for n in {i for v in notes.values() for i in v} if n in self.kit.instruments}
+        self._cache, self._bytes, self._max = {}, 0, cache_mb * 1e6
+
+    def _get(self, inst, idx):
+        key = (inst, idx)
+        if key in self._cache:
+            a = self._cache.pop(key); self._cache[key] = a
+            return a
+        a = self.kit.render(inst, self.samples[inst][idx])
+        if self.kit.sr != SR:
+            from scipy.signal import resample_poly
+            a = resample_poly(a, SR, self.kit.sr, axis=0).astype(np.float32)
+        self._cache[key] = a; self._bytes += a.nbytes
+        while self._bytes > self._max and len(self._cache) > 1:
+            k0 = next(iter(self._cache)); self._bytes -= self._cache.pop(k0).nbytes
+        return a
+
+    def render(self, hits, seconds: float, rnd: random.Random):
+        w = random_mic_mix(self.kit.out_channels, rnd)
+        choice = {p: rnd.choice([i for i in v if i in self.samples]) for p, v in self.notes.items()
+                  if any(i in self.samples for i in v)}
+        out = np.zeros(int(seconds * SR) + SR, np.float32)
+        played, open_hat = [], None                      # open_hat: (start, mono) until the next hat chokes it
+        for t, p, v in hits:
+            if p not in choice:
+                continue
+            inst = choice[p]
+            smp = self.samples[inst]
+            pmax = max(s[0] for s in smp) or 1.0
+            near = sorted(range(len(smp)), key=lambda i: abs(np.sqrt(max(smp[i][0], 0) / pmax) - v / 127.0))[:3]
+            y = self._get(inst, rnd.choice(near)) @ w      # one of the 3 nearest hits: DrumGizmo-style round robin
+            i = int(t * SR)
+            if i >= len(out):
+                continue
+            if p in HATS and open_hat is not None:         # the hat closes: the open hat's ring stops
+                s0, oy = open_hat
+                cut = max(0, i - s0)
+                if cut < len(oy):
+                    f = min(len(oy) - cut, int(0.03 * SR))
+                    oy = oy[:cut + f].copy(); oy[cut:] *= np.linspace(1, 0, f, dtype=np.float32)
+                out[s0:s0 + len(oy)] += oy[:len(out) - s0]
+                open_hat = None
+            if p in (46, 26):
+                open_hat = (i, y)
+            else:
+                out[i:i + len(y)] += y[:len(out) - i]
+            played.append((t, p, v))
+        if open_hat is not None:
+            s0, oy = open_hat
+            out[s0:s0 + len(oy)] += oy[:len(out) - s0]
+        return out[:int(seconds * SR)], played
+
+
+_DG = {}
+
+
+def dg_kits(cfg):
+    """Unzip the DrumGizmo kits from Drive to local disk once; -> {name: DgTrainKit}."""
+    if not _DG and cfg.p_dg > 0:
+        for name, notes in DG_KITS.items():
+            local = Path(cfg.dg_dir) / name
+            if not local.exists():
+                z = Path(cfg.dg_zip_dir) / f'{name}.zip'
+                if not z.exists():
+                    log(f'{z} not found: skipping {name}')
+                    continue
+                with zipfile.ZipFile(z) as f:
+                    f.extractall(cfg.dg_dir)
+            _DG[name] = DgTrainKit(str(local), notes)
+    return _DG
+
+
+def drums_through_dg(hits, seconds: float, rnd: random.Random, cfg):
+    """Re-render through a DrumGizmo kit with a random mic mix. Returns (audio, hits played) or None."""
+    kits = dg_kits(cfg)
+    if not kits:
+        return None
+    y, played = kits[rnd.choice(sorted(kits))].render(hits, seconds, rnd)
+    return y.astype(np.float32), played
+
+
 def kit_preview(name: str, cfg, out_wav: str | None = None):
     """A 4-bar groove (hats, kick, snare, ghost, open hat, tom run, crash, ride, bell) through one free kit.
     -> (pieces played, of, peak dBFS). Writes a WAV if asked (for listening)."""
@@ -671,6 +837,9 @@ class PrepConfig:
     p_gs_kit: float = 0.10              # re-render the performance through a GeneralUser GS kit
     p_buzz: float = 0.35                # snare-wire buzz on every kick (never labelled as snare)
     p_aux: float = 0.35                 # add auxiliary percussion parts (labelled as the PERC classes)
+    p_dg: float = 0.2                   # 2026-12-02: through a DrumGizmo multi-mic kit with a random mic mix
+    dg_zip_dir: str = '/content/drive/MyDrive/BMY_Transcriber/drumgizmo'   # DRSKit.zip, MuldjordKit3.zip
+    dg_dir: str = '/content/dgkits'     # unzipped here (local disk)
     p_vcsl: float = 0.6                 # ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
     vcsl_dir: str = '/content/vcsl'     # where VCSL's percussion folders are cloned (local disk)
     p_sfz_kit: float = 0.45             # ... or through a free multi-sampled acoustic kit (sfz_kits.KITS); the rest: E-GMD's TD-17 audio
@@ -732,7 +901,11 @@ def prepare(split: str, cfg: PrepConfig, egmd: EGMD, device: str = 'cuda', limit
             hits = midi_hits(egmd.read(r['midi_filename']))
             dur = float(r['duration'])
             pick_src = rnd.random()
-            sfz = drums_through_sfz(hits, dur + 1, rnd, cfg, split) if pick_src < cfg.p_sfz_kit else None
+            if pick_src < cfg.p_dg:                                  # DrumGizmo kit, random mic mix
+                sfz = drums_through_dg(hits, dur + 1, rnd, cfg)
+            else:                                                    # (shift the other sources up by p_dg)
+                pick_src -= cfg.p_dg
+                sfz = drums_through_sfz(hits, dur + 1, rnd, cfg, split) if pick_src < cfg.p_sfz_kit else None
             if sfz is not None and len(sfz[1]) >= 0.8 * sum(h[1] in PITCH_CLASS for h in hits) and np.abs(sfz[0]).max() > 1e-3:
                 drums, hits = sfz                                    # (a kit that couldn't play most of it: TD-17 audio)
             elif cfg.p_sfz_kit <= pick_src < cfg.p_sfz_kit + cfg.p_gs_kit:
