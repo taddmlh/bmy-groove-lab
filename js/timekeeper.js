@@ -124,8 +124,14 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
   const lineT = line.flatMap(s => s.ev.map(e => e.t));
   const lineLv = hits.filter(h => voiceOf(h) && h.levelDb !== undefined && lineT.some(t => Math.abs(h.time - t) < tol)).map(h => h.levelDb);
   const quiet = lineLv.length ? Math.min(...lineLv) : null;
+  // ... unless the bars repeat it (a 16th the drummer plays on top of an 8th line: Superstition's hats on 4 and 12,
+  // 2026-12-03): a stroke at that point of the bar in at least half the other bars stays
+  const barLen = 4 * beats[0][1], barIx = t => bars.findIndex(b => t >= b.start - b.step / 2 && t < b.end - b.step / 2);
+  const repeats = h => { const i = barIx(h.time); if (i < 0 || bars.length < 2) return false; const off = h.time - bars[i].start;
+    let k = 0; bars.forEach((b, j) => { if (j !== i && hits.some(o => o !== h && voiceOf(o) && !o.inferred && Math.abs(o.time - b.start - off) < 0.4 * barLen / 16)) k++; });
+    return k >= Math.max(1, 0.5 * (bars.length - 1)); };
   const drop = quiet === null ? [] : hits.filter(h => voiceOf(h) && h.model !== 'hhOpen' && h.levelDb !== undefined && h.levelDb < quiet
-    && !lineT.some(t => Math.abs(h.time - t) < tol));
+    && !lineT.some(t => Math.abs(h.time - t) < tol) && !repeats(h));
   const names = n === 3 ? ['beat', 'trip 2', 'trip 3'] : n === 4 ? ['beat', 'e', '&', 'a'] : ['beat', '&'];
   const note = `Timekeeper: ${best.name} on ${lane} (${line.map(s => names[s.k]).join(' + ')} of each beat); `
     + `${add.length} stroke(s) added (${add.length - filled} quiet ones the transcriber missed, ${filled} masked), ${revoiced} re-voiced, ${unCrashed} short "crash" stroke(s) put on the line, ${drop.length} quiet off-line one(s) dropped${notBar ? `, ${notBar} not added (not played there in the other bars)` : ''}`;
@@ -325,7 +331,9 @@ export function instrumentCheck(hits, spec, opt = {}) {
       }
       // on the kick: a conga when it sounds at the congas' pitch (Follow Me Home beat 3), else the kick heard twice
       const cp = median(relabel.map(h => h.pitch).filter(Boolean));
-      for (const h of later) { const p = lowPeak(h.time); if (cp && p && p > cp / 1.3 && p < cp * 1.3) { toConga(h); nc++; } else { drop.push(h); nk++; } }
+      // ... and "the kick heard twice" only when the transcriber wasn't sure (p < 0.9): a confident snare with the kick
+      // is a backbeat played with the kick (Superstition 2026-12-03: every 2 and 4 was dropped; Vanns: 2 real ones)
+      for (const h of later) { const p = lowPeak(h.time); if (cp && p && p > cp / 1.3 && p < cp * 1.3) { toConga(h); nc++; } else if ((h.p ?? 1) < 0.9) { drop.push(h); nk++; } }
       if (nc || nk) notes.push(congaPart ? `${nc} "snare" hit(s) without snare wires heard as conga${nk ? `, ${nk} on the kick dropped` : ''}`
         : `${nk} "snare" hit(s) on the kick dropped (the kick heard twice)${kept ? `; ${kept} quiet wire-less one(s) kept as snares (no conga part in the song)` : ''}`);
     }
