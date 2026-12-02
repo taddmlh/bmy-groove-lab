@@ -1,18 +1,19 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202c';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202c';
-import { detectGrid, barTimes } from './beats.js?b=20261202c';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202c';
-import { buildBank, bankFileName } from './bank.js?b=20261202c';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202c';
-import { oafHits, loadOaf } from './oaf.js?b=20261202c';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202c';
-import { denoise } from './denoise.js?b=20261202c';
-import { playability } from './playable.js?b=20261202c';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261202c';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202c';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202c';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202c';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202d';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202d';
+import { detectGrid, barTimes } from './beats.js?b=20261202d';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202d';
+import { buildBank, bankFileName } from './bank.js?b=20261202d';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202d';
+import { oafHits, loadOaf } from './oaf.js?b=20261202d';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202d';
+import { denoise } from './denoise.js?b=20261202d';
+import { playability } from './playable.js?b=20261202d';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261202d';
+import { percussionRoles } from './roles.js?b=20261202d';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202d';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202d';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202d';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1013,15 +1014,24 @@ const countBy = hs => Object.entries(hs.reduce((m, h) => ((m[h.cls] = (m[h.cls] 
 function buildPatterns(force) {
   const bars = S.marks.filter(covered).map(i => S.bars[i]);
   if (!bars.length) return;
+  // smart transcription, who played it (js/roles.js): percussion that only echoes the kit goes; a "tom" repeating on
+  // its own steps while the drummer's hands keep time is a conga. Judged over every transcribed bar (context too).
+  let base = S.hits;
+  if (playOn()) {
+    const ctx = S.bars.filter(b => (S.flux || []).some(fr => b.start >= fr.a - 0.05 && b.end <= fr.b + b.step * 2));
+    const pr = percussionRoles(S.hits, ctx);
+    if (pr.dropped || pr.toConga) { base = pr.hits; log('Who played it: ' + pr.notes.join('; ')); }
+  }
   assignLanes(S.hits, bars);
-  S.oneShots = percAllocation(S.hits, bars);
+  if (base !== S.hits) assignLanes(base, bars);
+  S.oneShots = percAllocation(base, bars);
   for (const [l, x] of Object.entries(S.shotUser || {})) S.oneShots[l] = { count: 0, ...(S.oneShots[l] || {}), ...x, user: true };   // the user's choice of sound
   setOneShotSounds(S.oneShots);
   if (Object.keys(S.oneShots).length)
     log('Percussion on the one-shot lanes: ' + Object.entries(S.oneShots).map(([l, x]) => `${l.slice(-1)} = ${x.name} (GM ${x.gm}, ${x.count} hits)`).join(', '));
-  S.swing = detectSwing(S.hits, bars);
+  S.swing = detectSwing(base, bars);
   const extra = doubleStrokes(bars);   // quiet second strokes of doubles
-  let all = S.hits.map(h => ({ ...h })).concat(extra);   // copies: the timekeeper re-voices hits for this build only
+  let all = base.map(h => ({ ...h })).concat(extra);   // copies: the timekeeper re-voices hits for this build only
   // smart transcription: the timekeeper line a drummer would play (one per transcribed region)
   if (playOn()) for (const fr of S.flux || []) {
     const inR = S.bars.filter(x => x.start >= fr.a - 0.05 && x.end <= fr.b + x.step * 2);   // marked or not: context bars count
@@ -1964,7 +1974,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-02c';
+const BUILD = '2026-12-02d';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
