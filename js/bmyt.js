@@ -2,7 +2,7 @@
 // models/bmy_drums.onnx + models/bmy_drums.json. Front end = training/bmy_transcriber.features():
 // -1 dBFS peak, periodic Hann, 2048-point FFT, hop 441 (100 fps), centred + reflect padding, power,
 // 128 HTK mel bands 30 Hz - 16 kHz (Slaney norm), ln(power + 1e-7).
-import { fft } from './dsp.js?b=20261202j';
+import { fft } from './dsp.js?b=20261203a';
 
 const SR = 44100, N = 2048, HOP = 441, NM = 128, K = N / 2 + 1, FMIN = 30, FMAX = 16000;
 export const BMYT_FPS = SR / HOP;
@@ -99,12 +99,14 @@ export async function bmytHits(ort, x, opt = {}) {      // opt.weak: also return
   // only a shaker; a shaker would tend to be a frequent rhythm which works BEHIND the hats"). Dull, Demucs-smeared
   // hats can sound like a shaker; when the part has a steady shaker and next to no hats or ride, it's the hats.
   if (opt.shakerIsHats ?? true) {
-    // ... but a real shaker is STEADY: rig shaker parts play >90 % even gaps, Cissy Strut's "shaker" 19 % (syncopated
-    // hats). So: no hats or ride, and an uneven "shaker" part -> hats.
+    // (2026-12-02 an evenness test was added here from the rig; removed 2026-12-03, see below. steady is still logged.)
     const sh = kept.filter(h => h.model === 'shaker'), tk = kept.filter(h => h.cls === 'hihat' || h.model === 'ride').length;
     const gaps = sh.slice(1).map((h, i) => h.time - sh[i].time).sort((a, b) => a - b), med = gaps[gaps.length >> 1] || 0;
     const steady = gaps.length ? gaps.filter(g => Math.abs(g - med) <= 0.2 * med).length / gaps.length : 1;
-    if (sh.length >= 4 && tk < 0.25 * sh.length && steady < 0.5)
+    // 2026-12-03 (Sade "Paradise", Matt: "always hats"): a STEADY 16th "shaker" with next to no hats is hats too. The
+    // evenness test only came from the rig, whose synthetic shakers play over hat-less grooves (rudiments etc.),
+    // which real songs don't do. So: few hats (under 40 % of the "shaker" count) -> hats, even or not.
+    if (sh.length >= 4 && tk < 0.4 * sh.length)
       for (const h of sh) Object.assign(h, MAP.hhClosed, { model: 'hhClosed', was: 'shaker' });
   }
   return kept;
