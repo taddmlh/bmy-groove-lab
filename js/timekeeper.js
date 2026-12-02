@@ -95,7 +95,11 @@ export function timekeeperLine(bars, hits, flux, opt = {}) {
     if (!heardAt.has(e.pos)) heardAt.set(e.pos, new Set()); heardAt.get(e.pos).add(e.bar);
   }
   const nBars = Math.ceil(beats.length / 4);
-  const barSays = e => { const hb = heardAt.get(e.pos); const others = hb ? [...hb].filter(b => b !== e.bar).length : 0;
+  // ... unless the line is plainly steady: when the transcriber already has a stroke on 3/4 of the line's points, the
+  // rest are the same line, masked or missed (Matt, Sade 2026-12-03: "a perfect 16 on the hats would be more logical")
+  const pts = line.flatMap(s => s.ev), covered = pts.filter(e => hits.some(h => voiceOf(h) && !h.inferred && Math.abs(h.time - e.t) < 0.4 * beats[0][1] / n)).length;
+  const steadyLine = pts.length && covered >= 0.75 * pts.length;
+  const barSays = e => { if (steadyLine) return true; const hb = heardAt.get(e.pos); const others = hb ? [...hb].filter(b => b !== e.bar).length : 0;
     return nBars > 1 && others >= Math.max(1, 0.5 * (nBars - 1)); };
   const add = []; let revoiced = 0, filled = 0, heardN = 0, unCrashed = 0, notBar = 0;
   for (const s of line) for (const e of s.ev) {
