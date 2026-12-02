@@ -281,7 +281,10 @@ export function instrumentCheck(hits, spec, opt = {}) {
   const BODY = bandsIn(150, 1000);
   const lowPeak = t => { const r = riseAt(t, LOW); if (!r) return null; let b = 0; r.forEach((v, i) => { if (v > r[b]) b = i; }); return spec.freq[LOW[b]]; };
   const notes = [], relabel = [], drop = [];
-  const toConga = h => { h.cls = 'perc'; h.perc = 'handDrum'; h.model = 'handDrum'; h.lane = undefined; h.pitch = lowPeak(h.time) || h.pitch; h.relabelled = true; relabel.push(h); };
+  // 2026-12-02: only when the transcriber heard a conga part of its own (opt.congaPart, js/roles.js percParts);
+  // otherwise a wire-less "snare" or ring-less "tom" is the kit misheard, not a conga (Vanns, kit-only: 16 congas)
+  const congaPart = opt.congaPart ?? true;
+  const toConga = h => { if (!congaPart) { drop.push(h); return; } h.cls = 'perc'; h.perc = 'handDrum'; h.model = 'handDrum'; h.lane = undefined; h.pitch = lowPeak(h.time) || h.pitch; h.relabelled = true; relabel.push(h); };
 
   // A snare has wires: its 3-10 kHz rise keeps up with its body (150-1000 Hz) at ANY volume. A conga's body rises
   // with almost no wire. Both tests: quiet in the wire band next to the song's clear snares (10 dB+ down), AND
@@ -302,7 +305,7 @@ export function instrumentCheck(hits, spec, opt = {}) {
       // on the kick: a conga when it sounds at the congas' pitch (Follow Me Home beat 3), else the kick heard twice
       const cp = median(relabel.map(h => h.pitch).filter(Boolean));
       for (const h of later) { const p = lowPeak(h.time); if (cp && p && p > cp / 1.3 && p < cp * 1.3) { toConga(h); nc++; } else { drop.push(h); nk++; } }
-      if (nc || nk) notes.push(`${nc} "snare" hit(s) without snare wires heard as conga${nk ? `, ${nk} on the kick dropped` : ''}`);
+      if (nc || nk) notes.push(`${nc} "snare" hit(s) without snare wires ${congaPart ? 'heard as conga' : 'dropped (no conga part in the song)'}${nk ? `, ${nk} on the kick dropped` : ''}`);
     }
   }
   // a tom rings; a conga's tone is gone in a moment. When the song has a conga (3+ found above), a "tom" whose
@@ -312,7 +315,7 @@ export function instrumentCheck(hits, spec, opt = {}) {
   const ringDrop = t => { const f = frameOf(t); if (f < 1 || f + 20 >= spec.frames) return null;
     let pf = f; for (let j = f; j <= f + 4; j++) if (midDb(j) > midDb(pf)) pf = j;
     const g = pf + Math.round(0.15 * fps); return g < spec.frames ? midDb(pf) - midDb(g) : null; };
-  const haveCongas = relabel.length >= 3;
+  const haveCongas = congaPart && relabel.length >= 3;
   let nt = 0;
   for (const h of hits) if (h.cls === 'tom' && !h.relabelled) {
     const p = lowPeak(h.time), d = ringDrop(h.time);

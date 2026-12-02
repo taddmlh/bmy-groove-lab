@@ -28,6 +28,21 @@ function place(h, bars) {
   return null;
 }
 
+/** Percussion parts the transcriber itself heard: >= 4 of its own (not re-labelled, not inferred, not weak) hits of
+ *  that kind, in >= 2 bars. Nothing may turn kit hits into percussion, or find "hidden" percussion, without one:
+ *  Vanns "Settle Me Down" (2026-12-02, kit only): two wire-less "snares", three toms and then 11 "hidden" strokes
+ *  learnt from those became 16 congas. -> Set of kinds */
+export function percParts(hits, bars) {
+  const by = {};
+  for (const h of hits) {
+    const k = kindOf(h);
+    if (!k || h.weak || h.relabelled || h.was || h.inferred) continue;
+    const p = place(h, bars); if (!p) continue;
+    (by[k] = by[k] || { n: 0, bars: new Set() }).n++; by[k].bars.add(p.bar);
+  }
+  return new Set(Object.entries(by).filter(([, v]) => v.n >= 4 && v.bars.size >= 2).map(([k]) => k));
+}
+
 /** -> { hits, notes[], dropped, toConga } */
 export function percussionRoles(hits, bars, opt = {}) {
   const out = hits.map(h => ({ ...h }));
@@ -74,12 +89,17 @@ export function percussionRoles(hits, bars, opt = {}) {
     if (n) res.notes.push(`${n} ${k} hit(s) dropped: on top of the kit and not a pattern of their own${doubling ? ' (the part only doubles the kit)' : ''}`);
   }
   res.dropped = drop.size;
-  // 2. a repeating "tom" while both hands are busy -> conga
+  // 2. a "tom" that can't be the drummer -> conga. Only when there IS a conga part (percParts), and only when
+  //    the hands are provably taken at that moment (hat/ride AND snare within 30 ms), or the "tom" repeats on its
+  //    step in 3/4 of the bars while the hands keep time. (Half the bars was too loose: Vanns, a kit-only stem,
+  //    plays a floor tom on 4e in 2 of 4 bars.)
+  const parts = percParts(out.filter(h => !drop.has(h)), bars);
   for (const h of out) {
+    if (!parts.has('handDrum')) break;
     if (h.cls !== 'tom' || drop.has(h) || !P.has(h)) continue;
     const p = P.get(h);
-    if (!handsBusy(p.bar)) continue;
-    if (support(h, x => x.cls === 'tom' || kindOf(x) === 'handDrum') < 0.5) continue;
+    const taken = near(h, ['hihat'], 0.03) && near(h, ['snare'], 0.03) || out.some(x => x !== h && isTime(x) && x.cls !== 'hihat' && Math.abs(x.time - h.time) <= 0.03) && near(h, ['snare'], 0.03);
+    if (!taken && !(handsBusy(p.bar) && support(h, x => x.cls === 'tom' || kindOf(x) === 'handDrum') >= 0.75)) continue;
     Object.assign(h, { cls: 'perc', perc: 'handDrum', model: 'handDrum', was: 'tom' });
     delete h.modelLane; delete h.lane;
     res.toConga++;

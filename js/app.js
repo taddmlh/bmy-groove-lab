@@ -1,19 +1,19 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202d';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202d';
-import { detectGrid, barTimes } from './beats.js?b=20261202d';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202d';
-import { buildBank, bankFileName } from './bank.js?b=20261202d';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202d';
-import { oafHits, loadOaf } from './oaf.js?b=20261202d';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202d';
-import { denoise } from './denoise.js?b=20261202d';
-import { playability } from './playable.js?b=20261202d';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261202d';
-import { percussionRoles } from './roles.js?b=20261202d';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202d';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202d';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202d';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202e';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202e';
+import { detectGrid, barTimes } from './beats.js?b=20261202e';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202e';
+import { buildBank, bankFileName } from './bank.js?b=20261202e';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202e';
+import { oafHits, loadOaf } from './oaf.js?b=20261202e';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202e';
+import { denoise } from './denoise.js?b=20261202e';
+import { playability } from './playable.js?b=20261202e';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261202e';
+import { percussionRoles, percParts } from './roles.js?b=20261202e';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202e';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202e';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202e';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -977,7 +977,8 @@ async function transcribeRegion(o, a, b) {
     if (hits.length < before) log(`Level floor: ${before - hits.length} hit(s) more than 32 dB below the peak dropped`); }
   describeHits(hits, spec.data, spec.frames, Math.round(s0 / SR * FPS));
   if (smart && model === 'bmy') {         // is it really that drum? (congas heard as snare / high tom)
-    const ic = instrumentCheck(hits, { data: spec.data, nb: NBANDS, freq: BAND_FREQ, f0: Math.round(s0 / SR * FPS), frames: spec.frames, fps: FPS });
+    const congaPart = percParts(hits, S.bars.filter(x => x.end > a && x.start < b)).has('handDrum');
+    const ic = instrumentCheck(hits, { data: spec.data, nb: NBANDS, freq: BAND_FREQ, f0: Math.round(s0 / SR * FPS), frames: spec.frames, fps: FPS }, { congaPart });
     if (ic.drop.length) { const gone = new Set(ic.drop); hits = hits.filter(h => !gone.has(h)); }
     if (ic.notes.length) log('Instrument check: ' + ic.notes.join('; '));
   }
@@ -1048,8 +1049,11 @@ function buildPatterns(force) {
     }
     // percussion hidden under the kick (or another drum): its own partials, learnt from its clear hits
     if (fr.spec) {
-      const hp = hiddenPercussion(inR, all, { data: fr.spec, nb: NBANDS, freq: BAND_FREQ, f0: fr.f0, frames: fr.frames, fps: FPS },
-                                  { triplet: !!(r && r.grid === '8th triplets') });
+      // only parts the transcriber itself heard (a kit-only stem must never grow "hidden" congas: Vanns 2026-12-02)
+      const parts = percParts(all.filter(h => h.time >= fr.a && h.time < fr.b), inR);
+      const models = ['wood', 'bell', 'handDrum'].filter(m => parts.has(m) || all.some(h => h.model === m && h.relabelled && h.time >= fr.a && h.time < fr.b));
+      const hp = models.length ? hiddenPercussion(inR, all, { data: fr.spec, nb: NBANDS, freq: BAND_FREQ, f0: fr.f0, frames: fr.frames, fps: FPS },
+                                  { triplet: !!(r && r.grid === '8th triplets'), models }) : { add: [], notes: [] };
       if (hp.add.length) all = all.concat(hp.add);
       if (hp.notes.length) log('Hidden percussion: ' + hp.notes.join('; '));
     }
@@ -1974,7 +1978,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-02d';
+const BUILD = '2026-12-02e';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
