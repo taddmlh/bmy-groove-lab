@@ -121,3 +121,21 @@ for (const [name, hs] of stages) {
   hs.filter(h => h.cls === 'perc' && inside(h)).forEach(h => { const k = h.perc || h.model; perc[k] = (perc[k] || 0) + 1; });
   console.log(name.padEnd(38), g.f.toFixed(2).padStart(7), '  ', CLASSES.map(c => g.per[c].padStart(9)).join(' '), '  ', JSON.stringify(perc));
 }
+
+// --- doubles (js/app.js doubleStrokes): a clear level jump on the same drum 0.3-0.7 step after a hit
+if (rest.includes('--doubles')) {
+  const step = barSec / 16;
+  for (const h of all.filter(h => ['snare', 'tom'].includes(h.cls) && h.time >= a && h.time < b)) {
+    const c = CLASSES.indexOf(h.cls);
+    const at = t => Math.round(t * FPS) - f0, val = f => (f > 0 && f < spec.frames ? flux[f * 5 + c] : 0);
+    const fh = at(h.time); let main = 0; for (let f = fh - 2; f <= fh + 2; f++) main = Math.max(main, val(f));
+    const w0 = at(h.time + 0.3 * step), w1 = at(h.time + 0.7 * step), n0 = at(h.time + 0.15 * step), n1 = at(h.time + 0.85 * step);
+    let pk = 0, pf = -1; for (let f = w0; f <= w1; f++) if (val(f) > pk) { pk = val(f); pf = f; }
+    const around = []; for (let f = n0; f <= n1; f++) if (Math.abs(f - pf) > 1) around.push(val(f));
+    around.sort((x, y) => x - y); const floor = around.length ? around[Math.floor(around.length / 2)] : 0;
+    const onKick = all.some(k => k.cls === 'kick' && Math.abs(k.time - h.time) < 0.03);
+    const hit = pf > 0 && pk > (onKick ? 0.35 : 0.2) * main && pk > 2.8 * floor + 0.25;   // as js/app.js doubleStrokes
+    const others = all.filter(o => o !== h && Math.abs(o.time - h.time) < 0.03).map(o => o.model || o.cls);
+    console.log(`${h.cls} ${h.time.toFixed(3)} with [${others}] main ${main.toFixed(2)} second ${pk.toFixed(2)} at +${((pf + f0) / FPS - h.time).toFixed(3)} s floor ${floor.toFixed(2)} -> ${hit ? 'DOUBLE' : '-'}`);
+  }
+}
