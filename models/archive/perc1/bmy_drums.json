@@ -1,0 +1,138 @@
+{
+ "classes": [
+  "kick",
+  "snare",
+  "tomHigh",
+  "tomMid",
+  "tomFloor",
+  "hhClosed",
+  "hhOpen",
+  "crash",
+  "ride",
+  "shaker",
+  "tambourine",
+  "bell",
+  "handDrum",
+  "wood"
+ ],
+ "thresholds": [
+  0.75,
+  0.75,
+  0.7,
+  0.5,
+  0.75,
+  0.7,
+  0.7,
+  0.7,
+  0.75,
+  0.75,
+  0.65,
+  0.15,
+  0.15,
+  0.75
+ ],
+ "sr": 44100,
+ "hop": 441,
+ "fps": 100.0,
+ "nfft": 2048,
+ "n_mels": 128,
+ "fmin": 30.0,
+ "fmax": 16000.0,
+ "mel": "htk, slaney norm",
+ "log": "ln(power + 1e-7)",
+ "input_peak_dbfs": -1,
+ "window": "periodic hann, centred, reflect padding",
+ "min_gap_frames": 3,
+ "test": {
+  "kick": {
+   "precision": 0.979,
+   "recall": 0.855,
+   "f1": 0.913,
+   "n": 7142
+  },
+  "snare": {
+   "precision": 0.954,
+   "recall": 0.777,
+   "f1": 0.857,
+   "n": 12175
+  },
+  "tomHigh": {
+   "precision": 0.792,
+   "recall": 0.639,
+   "f1": 0.708,
+   "n": 668
+  },
+  "tomMid": {
+   "precision": 0.765,
+   "recall": 0.475,
+   "f1": 0.586,
+   "n": 446
+  },
+  "tomFloor": {
+   "precision": 0.871,
+   "recall": 0.626,
+   "f1": 0.729,
+   "n": 929
+  },
+  "hhClosed": {
+   "precision": 0.883,
+   "recall": 0.744,
+   "f1": 0.808,
+   "n": 9155
+  },
+  "hhOpen": {
+   "precision": 0.625,
+   "recall": 0.644,
+   "f1": 0.634,
+   "n": 769
+  },
+  "crash": {
+   "precision": 0.898,
+   "recall": 0.548,
+   "f1": 0.681,
+   "n": 177
+  },
+  "ride": {
+   "precision": 0.925,
+   "recall": 0.87,
+   "f1": 0.897,
+   "n": 3785
+  },
+  "shaker": {
+   "precision": 0.957,
+   "recall": 0.867,
+   "f1": 0.909,
+   "n": 3935
+  },
+  "tambourine": {
+   "precision": 0.983,
+   "recall": 1.0,
+   "f1": 0.992,
+   "n": 1113
+  },
+  "bell": {
+   "precision": 0.59,
+   "recall": 0.665,
+   "f1": 0.625,
+   "n": 486
+  },
+  "handDrum": {
+   "precision": 0.643,
+   "recall": 0.763,
+   "f1": 0.698,
+   "n": 245
+  },
+  "wood": {
+   "precision": 0.97,
+   "recall": 0.642,
+   "f1": 0.772,
+   "n": 399
+  },
+  "all": {
+   "precision": 0.92,
+   "recall": 0.791,
+   "f1": 0.851
+  }
+ },
+ "version": "perc1"
+}
