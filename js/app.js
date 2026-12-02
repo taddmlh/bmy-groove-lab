@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203f';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203f';
-import { detectGrid, barTimes } from './beats.js?b=20261203f';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203f';
-import { buildBank, bankFileName } from './bank.js?b=20261203f';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203f';
-import { oafHits, loadOaf } from './oaf.js?b=20261203f';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203f';
-import { denoise } from './denoise.js?b=20261203f';
-import { playability } from './playable.js?b=20261203f';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203f';
-import { percussionRoles, percParts } from './roles.js?b=20261203f';
-import { laneIcon } from './glyphs.js?b=20261203f';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203f';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203f';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203f';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203g';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203g';
+import { detectGrid, barTimes } from './beats.js?b=20261203g';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203g';
+import { buildBank, bankFileName } from './bank.js?b=20261203g';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203g';
+import { oafHits, loadOaf } from './oaf.js?b=20261203g';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203g';
+import { denoise } from './denoise.js?b=20261203g';
+import { playability } from './playable.js?b=20261203g';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203g';
+import { percussionRoles, percParts } from './roles.js?b=20261203g';
+import { laneIcon } from './glyphs.js?b=20261203g';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203g';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203g';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203g';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1315,8 +1315,25 @@ function teachLane(lane) {
     if (add.length || i === S.tab) p.edited = true;
   }
 }
+// Reset: back to the transcription (with Smart transcription if it's on). Clears hand edits and everything taught by
+// example in every marked bar. One Undo brings it all back.
+$('resetGrid').onclick = () => {
+  if (!S.hits.length || !S.patterns.size) return;
+  if (!confirm('Reset the grid to the transcription?\n\nYour edits and anything taught by example are cleared in every marked bar. Undo brings them back.')) return;
+  const snap = { all: [...S.patterns.entries()].map(([i, p]) => [i, JSON.parse(JSON.stringify(p))]), teach: JSON.parse(JSON.stringify(S.teach || {})),
+                 taught: JSON.parse(JSON.stringify(S.taught || {})), tab: S.tab };
+  S.teach = {}; S.taught = {};
+  S.patterns = new Map(); buildPatterns(true);
+  S.undo = [snap];
+  updateButtons(); renderTabs(); renderGrid(); syncPlayback(); scheduleSave();
+  status(`Grid reset to the transcription${playOn() ? ' (with Smart transcription)' : ''}. Undo brings your edits back.`);
+};
 $('undo').onclick = () => {
   const u = S.undo.pop(); if (!u) return;
+  if (u.all) {                                              // undo a Reset
+    S.patterns = new Map(u.all); S.teach = u.teach; S.taught = u.taught; S.tab = u.tab;
+    updateButtons(); renderTabs(); renderGrid(); syncPlayback(); scheduleSave(); return;
+  }
   const p = S.patterns.get(u.bar); if (p) { p.cells = u.cells; p.hatUseAlt = u.hatUseAlt; p.snareUseAlt = u.snareUseAlt; }
   S.tab = u.bar; updateButtons(); renderTabs(); renderGrid(); syncPlayback(); scheduleSave();
 };
@@ -2020,7 +2037,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-03f';
+const BUILD = '2026-12-03g';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
