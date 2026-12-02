@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202g';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202g';
-import { detectGrid, barTimes } from './beats.js?b=20261202g';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202g';
-import { buildBank, bankFileName } from './bank.js?b=20261202g';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202g';
-import { oafHits, loadOaf } from './oaf.js?b=20261202g';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202g';
-import { denoise } from './denoise.js?b=20261202g';
-import { playability } from './playable.js?b=20261202g';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck } from './timekeeper.js?b=20261202g';
-import { percussionRoles, percParts } from './roles.js?b=20261202g';
-import { laneIcon } from './glyphs.js?b=20261202g';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202g';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202g';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202g';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261202h';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261202h';
+import { detectGrid, barTimes } from './beats.js?b=20261202h';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation } from './transcribe.js?b=20261202h';
+import { buildBank, bankFileName } from './bank.js?b=20261202h';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261202h';
+import { oafHits, loadOaf } from './oaf.js?b=20261202h';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261202h';
+import { denoise } from './denoise.js?b=20261202h';
+import { playability } from './playable.js?b=20261202h';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261202h';
+import { percussionRoles, percParts } from './roles.js?b=20261202h';
+import { laneIcon } from './glyphs.js?b=20261202h';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261202h';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261202h';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261202h';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -981,6 +981,8 @@ async function transcribeRegion(o, a, b) {
       let m = 0; for (let i = i0; i < i1; i++) m = Math.max(m, Math.abs(mono[i])); return m >= FLOOR * 0.891; });
     if (hits.length < before) log(`Level floor: ${before - hits.length} hit(s) more than 32 dB below the peak dropped`); }
   describeHits(hits, spec.data, spec.frames, Math.round(s0 / SR * FPS));
+  { const ss = sideSticks(hits, { data: spec.data, nb: NBANDS, freq: BAND_FREQ, f0: Math.round(s0 / SR * FPS), frames: spec.frames, fps: FPS });
+    if (ss.side) log(`Side stick: ${ss.side} of ${ss.n} snare hit(s) sound like a side stick (a dry click, no snare body)`); }
   if (smart && model === 'bmy') {         // is it really that drum? (congas heard as snare / high tom)
     const congaPart = percParts(hits, S.bars.filter(x => x.end > a && x.start < b)).has('handDrum');
     const ic = instrumentCheck(hits, { data: spec.data, nb: NBANDS, freq: BAND_FREQ, f0: Math.round(s0 / SR * FPS), frames: spec.frames, fps: FPS }, { congaPart });
@@ -1078,6 +1080,22 @@ function buildPatterns(force) {
     const inBar = all.filter(h => h.time >= b.start - b.step / 4 && h.time < b.end - b.step / 4)
       .map(h => `${((h.time - b.start) / b.step).toFixed(2)} ${h.lane}${h.ghost ? '(ghost)' : ''} ${h.vel}`);
     log(`Bar ${barNo(b.i)} hits [step lane vel]: ` + inBar.join(', '));
+  }
+  // side stick (timekeeper.sideSticks): when most of a region's snare hits are side sticks, its bars' snare lanes play
+  // side stick (BMY's snare alt), except a bar whose own snares are mostly real snares (a fill, an accent bar)
+  for (const fr of S.flux || []) {
+    const sn = S.hits.filter(h => h.cls === 'snare' && h.sideStick !== undefined && !h.weak && h.time >= fr.a && h.time < fr.b);
+    const side = sn.filter(h => h.sideStick).length;
+    if (sn.length < 3 || side < 0.6 * sn.length) continue;
+    let n = 0;
+    for (const b of bars) {
+      if (b.start < fr.a - b.step * 2 || b.end > fr.b + b.step * 2) continue;
+      const p = S.patterns.get(b.i); if (!p || (p.edited && !force)) continue;
+      const own = sn.filter(h => h.time >= b.start - b.step / 2 && h.time < b.end - b.step / 2);
+      if (own.length >= 2 && own.filter(h => h.sideStick).length < 0.5 * own.length) continue;
+      p.snareUseAlt = 1; n++;
+    }
+    if (n) log(`Side stick: ${side} of ${sn.length} snare hits are side sticks; snare lane plays side stick in ${n} bar(s)`);
   }
   for (const k of [...S.patterns.keys()]) if (!S.marks.includes(k)) S.patterns.delete(k);
   if (force) S.undo = [];
@@ -1974,7 +1992,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-02g';
+const BUILD = '2026-12-02h';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

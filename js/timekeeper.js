@@ -359,3 +359,32 @@ export function kickReattacks(hits, spec, opt = {}) {
   }
   return { add, notes: add.length ? [`${add.length} quiet kick(s) right after a kick (a re-attack in the kick's ring)`] : [] };
 }
+
+/**
+ * Side stick or snare? (Walking on the Moon, 2026-12-02: "a clear side stick … all the transcribers only play it as
+ * a standard snare hit"; the transcriber's snare class includes side stick.) A side stick is a dry click: the
+ * 1.5-4 kHz click outweighs the 150-400 Hz drum body and is gone within ~100 ms; a snare has body and ringing wires.
+ * Measured on Groove Lab's spectrum (10 ms frames): Walking on the Moon's side sticks click-body +0.8…+8.8 dB with
+ * click decay 12-19 dB (8 of 11 "snares"; the other 3 are BMY-only extras); nine other exams' snares click-body
+ * −15…0, decay mostly under 10. Kit samples agree (side sticks −2…+10, snares −23…−5, finer STFT).
+ * Marks h.sideStick on each snare hit it judges. spec as hiddenPercussion. -> { n, side }
+ */
+export function sideSticks(hits, spec, opt = {}) {
+  const fps = spec.fps || 100, NB = spec.nb;
+  const bands = (lo, hi) => [...Array(NB).keys()].filter(k => spec.freq[k] >= lo && spec.freq[k] < hi);
+  const BODY = bands(150, 400), CLICK = bands(1500, 4000);
+  const e = (j, ks) => { let s = 0; for (const k of ks) s += 10 ** spec.data[j * NB + k] - 1; return 10 * Math.log10(s + 1e-12); };
+  let n = 0, side = 0;
+  for (const h of hits) {
+    if (h.cls !== 'snare') continue;
+    const f = Math.round(h.time * fps) - spec.f0;
+    if (f < 2 || f + 15 >= spec.frames) continue;
+    let pc = -Infinity, pb = -Infinity;
+    for (let j = f - 1; j <= f + 2; j++) { pc = Math.max(pc, e(j, CLICK)); pb = Math.max(pb, e(j, BODY)); }
+    let late = 0; for (let j = f + 6; j <= f + 14; j++) late += e(j, CLICK); late /= 9;
+    h.clickBody = +(pc - pb).toFixed(1); h.clickDecay = +(pc - late).toFixed(1);
+    h.sideStick = h.clickBody >= (opt.clickBody ?? 0.5) && h.clickDecay >= (opt.decay ?? 10);
+    n++; if (h.sideStick) side++;
+  }
+  return { n, side };
+}
