@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203h';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203h';
-import { detectGrid, barTimes } from './beats.js?b=20261203h';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203h';
-import { buildBank, bankFileName } from './bank.js?b=20261203h';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203h';
-import { oafHits, loadOaf } from './oaf.js?b=20261203h';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203h';
-import { denoise } from './denoise.js?b=20261203h';
-import { playability } from './playable.js?b=20261203h';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203h';
-import { percussionRoles, percParts } from './roles.js?b=20261203h';
-import { laneIcon } from './glyphs.js?b=20261203h';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203h';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203h';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203h';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203i';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203i';
+import { detectGrid, barTimes } from './beats.js?b=20261203i';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203i';
+import { buildBank, bankFileName } from './bank.js?b=20261203i';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203i';
+import { oafHits, loadOaf } from './oaf.js?b=20261203i';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203i';
+import { denoise } from './denoise.js?b=20261203i';
+import { playability } from './playable.js?b=20261203i';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203i';
+import { percussionRoles, percParts } from './roles.js?b=20261203i';
+import { laneIcon } from './glyphs.js?b=20261203i';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203i';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203i';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203i';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1031,6 +1031,25 @@ function buildPatterns(force) {
     const pr = percussionRoles(S.hits, ctx);
     if (pr.dropped || pr.toConga) { base = pr.hits; log('Who played it: ' + pr.notes.join('; ')); }
   }
+  // ghost triplets (Rosanna, 2026-12-03: "easily a 16T on steps 15 and 16"): a quiet "kick" off the 16th grid that
+  // makes a triplet with an off-grid snare in the same 8th is that snare figure's next stroke (smart only)
+  if (playOn()) {
+    if (base === S.hits) base = S.hits.map(h => ({ ...h }));
+    const TR = [0, 2 / 3, 4 / 3];
+    const kicks = base.filter(h => h.cls === 'kick');
+    const loud = kicks.map(h => h.levelDb ?? 0).sort((a, b) => a - b)[Math.floor(kicks.length / 2)] ?? 0;
+    let nT = 0;
+    for (const k of kicks) {
+      const b = S.bars.find(x => k.time >= x.start - x.step / 4 && k.time < x.end - x.step / 4); if (!b) continue;
+      const q = (k.time - b.start) / b.step, half = Math.floor(q / 2) * 2, off = x => Math.abs(x - Math.round(x)) > 0.2;
+      const slot = x => TR.findIndex(t => Math.abs(x - half - t) < 0.12);
+      if (!off(q) || slot(q) < 0 || (k.levelDb ?? 0) > loud - 6) continue;
+      const sn = base.find(s => s.cls === 'snare' && Math.abs(s.time - k.time) < 2 * b.step && (() => { const qs = (s.time - b.start) / b.step; return qs >= half && qs < half + 2 && off(qs) && slot(qs) >= 0 && slot(qs) !== slot(q); })());
+      if (!sn) continue;
+      Object.assign(k, { cls: 'snare', model: 'snare', was: 'kick', vel: sn.vel }); delete k.lane; nT++;
+    }
+    if (nT) log(`Ghost triplets: ${nT} quiet off-grid "kick" stroke(s) are the snare's triplet figure`);
+  }
   // one hat, one state: open OR closed at a stroke, open only when it rings (transcribe.resolveHats)
   { if (base === S.hits) base = S.hits.map(h => ({ ...h }));
     const nh = resolveHats(base, S.bars.filter(b => (S.flux || []).some(fr => b.start >= fr.a - 0.05 && b.end <= fr.b + b.step * 2)));
@@ -2037,7 +2056,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-03h';
+const BUILD = '2026-12-03i';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

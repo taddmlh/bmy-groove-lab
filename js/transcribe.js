@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203h';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203i';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -283,7 +283,10 @@ export function barToPattern(hits, bar, swing) {
         const hq = qs.filter(x => x.q >= half - 0.25 && x.q < half + 1.75);
         const un = hq.filter(x => nearest(x.q, grid).d > 0.2);
         const d8 = x => Math.min(...TRIP8.map(t => Math.abs(x.q - half - t)));
-        if (un.length && (hq.length >= 3 ? hq.every(x => d8(x) < 0.15) : hq.length === 2 && hq.every(x => d8(x) < 0.06))) {
+        // two strokes: right on triplet points, or (2026-12-03, Rosanna's ghost 16T on 15-16 in a shuffle) both off
+        // the 16th grid and near triplet points: straight 16ths can't put two strokes there
+        const offGrid = x => nearest(x.q, grid).d > 0.2;
+        if (un.length && (hq.length >= 3 ? hq.every(x => d8(x) < 0.15) : hq.length === 2 && hq.every(x => d8(x) < 0.06 || (d8(x) < 0.12 && offGrid(x))))) {
           const slot = [null, null, null];
           hq.forEach(x => { const i = TRIP8.reduce((bi, t, k) => (Math.abs(x.q - half - t) < Math.abs(x.q - half - TRIP8[bi]) ? k : bi), 0); if (!slot[i] || velRank(x.h.vel) > velRank(slot[i].vel)) slot[i] = x.h; });
           cells.push(tripCell(lane, beat * 4 + half, 't8', slot));
