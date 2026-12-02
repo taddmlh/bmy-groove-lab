@@ -579,27 +579,45 @@ def aux_percussion_midi(seconds: float, bpm: float, rnd: random.Random, t0: floa
                         'triangle', 'agogo'], n_parts)
     for kind in kinds:
         notes = AUX[kind]
+        pattern_part = False
         if kind in ('shaker', 'tambourine', 'guiro'):
             per_beat = rnd.choice([2, 4]) if feel == 'straight' else 3
             accents = {0} if per_beat != 4 else {0, 2}
             mask = [1] * per_beat
-        elif kind in ('congas', 'bongos'):
+        else:
+            # 2026-12-03 (perc3), Matt: "a percussion element … illustrates a complementary pattern … it would reveal its
+            # own pattern". A player repeats a 1- or 2-bar part: each step keeps its own drum (high / low conga ...),
+            # it often stays off the backbeat, and now and then a bar varies one or two strokes.
             per_beat = 4 if feel == 'straight' else 3
-            mask = [rnd.random() < 0.55 for _ in range(per_beat * 2)]
+            bar_len = per_beat * 4 * rnd.choice([1, 1, 2])
+            dens = rnd.uniform(0.15, 0.45) if kind in ('congas', 'bongos') else rnd.uniform(0.1, 0.35)
+            avoid = rnd.random() < 0.5                            # complementary: keep off the snare's 2 and 4
+            mask = []
+            for i in range(bar_len):
+                back = (i % (per_beat * 4)) in (per_beat, 3 * per_beat)
+                mask.append(rnd.random() < dens and not (avoid and back))
+            if not any(mask):
+                mask[rnd.randrange(bar_len)] = True
+            step_note = [rnd.choice(notes) for _ in range(bar_len)]
             accents = {0}
-        else:                                                     # bells, claves, woodblock, triangle
-            per_beat = 2 if feel == 'straight' else 3
-            mask = [rnd.random() < 0.4 for _ in range(per_beat * 4)]
-            accents = {0}
+            pattern_part = True
         step = beat / per_beat
         note = rnd.choice(notes)
+        vary = {}
         k, t = 0, t0 % (4 * beat)
         base_vel = rnd.randint(55, 110)
         while t < seconds:
-            if mask[k % len(mask)]:
+            on = mask[k % len(mask)]
+            if pattern_part:
+                bar_i = k // len(mask)
+                if bar_i not in vary:                              # this bar's one or two changed strokes
+                    vary[bar_i] = set(rnd.sample(range(len(mask)), rnd.choice([1, 2]))) if rnd.random() < 0.15 else set()
+                if (k % len(mask)) in vary[bar_i]:
+                    on = not on
+            if on:
                 v = base_vel + (15 if (k % per_beat) in accents else -10) + rnd.randint(-8, 8)
                 tt = t + rnd.uniform(-0.006, 0.006)
-                p = rnd.choice(notes) if kind in ('congas', 'bongos', 'agogo') else note
+                p = step_note[k % len(mask)] if pattern_part else note
                 ins.notes.append(pretty_midi.Note(max(1, min(127, v)), p, max(0.0, tt), max(0.0, tt) + 0.08))
             k += 1
             t += step
@@ -650,7 +668,10 @@ VCSL_POOLS = {
     81: [(_I + 'Triangles', '', 'Roll|HitM|FM')], 80: [(_I + 'Triangles', 'HitM|FM', 'Roll')],   # open / muted
     75: [(_I + 'Claves', '', '')],
     76: [(_I + 'Woodblock', '', '')], 77: [(_I + 'Woodblock', '', '')],
-    62: [(_M + 'Conga', 'Quinto', 'Roll')], 63: [(_M + 'Conga', '^Conga', 'Roll')], 64: [(_M + 'Conga', 'Tumba', 'Roll')],
+    # 2026-12-03 (perc3): more hand drums, so "conga" isn't one recorded set: darbuka (doum / tek, rim-like strokes)
+    # and frame drums join the congas (Rosanna: different conga strokes, incl. the side of the drum)
+    62: [(_M + 'Conga', 'Quinto', 'Roll'), (_M + 'Darbuka', '', '')], 63: [(_M + 'Conga', '^Conga', 'Roll'), (_M + 'Frame Drum', 'HDrumS', '')],
+    64: [(_M + 'Conga', 'Tumba', 'Roll'), (_M + 'Frame Drum', 'HDrumL', '')],
     60: [(_M + 'Bongos', 'BongoH', 'Roll')], 61: [(_M + 'Bongos', 'BongoL', 'Roll')],
 }
 
@@ -714,17 +735,32 @@ class VcslPercussion:
 
     def render(self, labels, seconds: float, rnd: random.Random) -> np.ndarray:
         out = np.zeros(int(seconds * SR) + SR, np.float32)
-        pick = {}
+        pick, tone, cache = {}, {}, {}
         for t, p, v in labels:
             if p not in pick:
                 pick[p] = self.pools[p][rnd.choice(sorted(self.pools[p]))]
-            y = self._load(rnd.choice(pick[p]), p in self.SHAKEN) * (v / 127.0) ** 1.6
+                # 2026-12-03 (perc3): per clip, each drum gets its own tuning (+-3 semitones) and, for hand drums,
+                # sometimes a "slap" (brighter, shorter): one recorded set must not define what a conga is
+                tone[p] = (2 ** (rnd.uniform(-3, 3) / 12), p in HAND_NOTES and rnd.random() < 0.4, rnd.uniform(0.6, 2.0), rnd.uniform(0.04, 0.15))
+            f = rnd.choice(pick[p])
+            if (f, p) not in cache:
+                y0 = self._load(f, p in self.SHAKEN)
+                r, slap, g, tau = tone[p]
+                if abs(r - 1) > 1e-3:                             # retune by resampling (faster = higher)
+                    n = int(len(y0) / r); y0 = np.interp(np.arange(n) * r, np.arange(len(y0)), y0).astype(np.float32)
+                if slap:
+                    hp = y0 - np.convolve(y0, np.ones(9) / 9, mode='same')
+                    y0 = (y0 + g * hp) * np.exp(-np.arange(len(y0)) / (tau * SR)).astype(np.float32)
+                    y0 /= np.abs(y0).max() + 1e-9
+                cache[(f, p)] = y0
+            y = cache[(f, p)] * (v / 127.0) ** 1.6
             i = int(t * SR)
             if i < len(out):
                 out[i:i + len(y)] += y[:len(out) - i]
         return out[:int(seconds * SR)]
 
 
+HAND_NOTES = {60, 61, 62, 63, 64}
 _VCSL = None
 
 
@@ -836,11 +872,11 @@ class PrepConfig:
     test_hours: float = 2.0
     p_gs_kit: float = 0.10              # re-render the performance through a GeneralUser GS kit
     p_buzz: float = 0.35                # snare-wire buzz on every kick (never labelled as snare)
-    p_aux: float = 0.35                 # add auxiliary percussion parts (labelled as the PERC classes)
+    p_aux: float = 0.5                  # add auxiliary percussion parts (labelled as the PERC classes)
     p_dg: float = 0.2                   # 2026-12-02: through a DrumGizmo multi-mic kit with a random mic mix
     dg_zip_dir: str = '/content/drive/MyDrive/BMY_Transcriber/drumgizmo'   # DRSKit.zip, MuldjordKit3.zip
     dg_dir: str = '/content/dgkits'     # unzipped here (local disk)
-    p_vcsl: float = 0.6                 # ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
+    p_vcsl: float = 0.8                 # ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
     vcsl_dir: str = '/content/vcsl'     # where VCSL's percussion folders are cloned (local disk)
     p_sfz_kit: float = 0.45             # ... or through a free multi-sampled acoustic kit (sfz_kits.KITS); the rest: E-GMD's TD-17 audio
     sfz_kits: tuple = ()                # which free kits ('' = all in sfz_kits.KITS)
@@ -922,7 +958,7 @@ def prepare(split: str, cfg: PrepConfig, egmd: EGMD, device: str = 'cuda', limit
                                            vcsl=vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
                 hits = sorted(list(hits) + [h for h in aux_hits if h[0] < len(drums) / SR])
                 aux = np.pad(aux, (0, max(0, len(drums) - len(aux))))[:len(drums)]
-                aux = aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(drums ** 2)) * 10 ** (rnd.uniform(-18, -3) / 20)
+                aux = aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(drums ** 2)) * 10 ** (rnd.uniform(-14, 0) / 20)   # perc3: percussion as loud as a real percussionist
                 drums = drums + aux
             drums = augment(normalise(drums, -6), rnd)
             mode = rnd.random()
