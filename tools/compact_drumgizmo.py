@@ -33,10 +33,12 @@ def dropped_file_channels(kit: Path, drop):
 def convert(args):
     src, dst, skip = args
     x, sr = sf.read(str(src), dtype='float32', always_2d=True)
-    for c in range(x.shape[1]):
-        if c in skip:
-            continue
-        sf.write(str(dst.with_name(f'{dst.stem}.{c + 1}.flac')), np.clip(x[:, c], -1, 1), sr, subtype='PCM_24')
+    keep = [c for c in range(x.shape[1]) if c not in skip]
+    for c in reversed(keep):                       # channel 1 last: it marks the file as done (a stop never leaves half)
+        f = dst.with_name(f'{dst.stem}.{c + 1}.flac')
+        tmp = f.with_name(f.name + '.part')
+        sf.write(str(tmp), np.clip(x[:, c], -1, 1), sr, subtype='PCM_24', format='FLAC')
+        tmp.replace(f)
     return x.nbytes
 
 
@@ -50,7 +52,7 @@ def main(kit, out, drop=(), jobs=4):
             continue
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         if f.suffix.lower() == '.wav':
-            if not (out / rel).with_name(f'{f.stem}.1.flac').exists():
+            if not (out / rel).with_name(f'{f.stem}.1.flac').exists():   # (Muldjord's dropped Trigger is never channel 1)
                 work.append((f, out / rel, skips.get(f.resolve(), set())))
         elif not (out / rel).exists():
             shutil.copy2(f, out / rel)
