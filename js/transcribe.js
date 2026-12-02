@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203j';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261203k';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -294,8 +294,9 @@ export function barToPattern(hits, bar, swing) {
         // two strokes: right on triplet points, or (2026-12-03, Rosanna's ghost 16T on 15-16 in a shuffle) both off
         // the 16th grid and near triplet points: straight 16ths can't put two strokes there
         const offGrid = x => nearest(x.q, grid).d > 0.2;
-        if (un.length && (hq.length >= 3 ? hq.every(x => d8(x) < 0.15) : hq.length === 2 && hq.every(x => d8(x) < 0.06 || (d8(x) < (tripFeel ? 0.2 : 0.12) && offGrid(x))
-            || (tripFeel && d8(x) < 0.08)))) {
+        const tf = tripFeel && /^snare/.test(lane);            // the triplet-feel relaxations are for ghost snares only
+        if (un.length && (hq.length >= 3 ? hq.every(x => d8(x) < 0.15) : hq.length === 2 && hq.every(x => d8(x) < 0.06 || (d8(x) < (tf ? 0.2 : 0.12) && offGrid(x))
+            || (tf && d8(x) < 0.08)))) {
           const slot = [null, null, null];
           hq.forEach(x => { const i = TRIP8.reduce((bi, t, k) => (Math.abs(x.q - half - t) < Math.abs(x.q - half - TRIP8[bi]) ? k : bi), 0); if (!slot[i] || velRank(x.h.vel) > velRank(slot[i].vel)) slot[i] = x.h; });
           cells.push(tripCell(lane, beat * 4 + half, 't8', slot));
@@ -322,7 +323,7 @@ export function barToPattern(hits, bar, swing) {
         const d = y.q - x.q, ms = d * bar.step * 1000;
         if (ms >= 8 && ms <= 45 && (velRank(x.h.vel) < velRank(y.h.vel) || (x.h.levelDb || 0) < (y.h.levelDb || 0) - 3)) {
           y.orn = 'flam'; x.used = true;
-        } else if (d >= 0.3 && d <= 0.7 && !(tripFeel && (isOff(x.q) || d > 0.45)) && (nearest(y.q, grid).d > 0.2 || nearest(x.q, grid).i === nearest(y.q, grid).i)) {
+        } else if (d >= 0.3 && d <= 0.7 && !(tripFeel && /^snare/.test(lane) && (isOff(x.q) || d > 0.45)) && (nearest(y.q, grid).d > 0.2 || nearest(x.q, grid).i === nearest(y.q, grid).i)) {
           x.orn = 'double'; x.vel2 = y.h.vel; y.used = true;
         }
       }
