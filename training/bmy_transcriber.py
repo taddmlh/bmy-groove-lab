@@ -401,18 +401,26 @@ class DgTrainKit:
 
 
 _DG = {}
+_DG_TRIED = False
 
 
 def dg_kits(cfg):
     """Unzip the DrumGizmo kits from Drive to local disk once; -> {name: DgTrainKit}."""
-    if not _DG and cfg.p_dg > 0:
+    global _DG_TRIED
+    if not _DG and cfg.p_dg > 0 and not _DG_TRIED:
+        _DG_TRIED = True                       # look once; missing zips are logged once, not on every clip
         for name, notes in DG_KITS.items():
             local = Path(cfg.dg_dir) / name
             if not local.exists():
                 z = Path(cfg.dg_zip_dir) / f'{name}.zip'
-                if not z.exists():
-                    log(f'{z} not found: skipping {name}')
-                    continue
+                if not z.exists():                 # also accept the zip anywhere in My Drive (e.g. dropped at the top)
+                    drive = Path(cfg.dg_zip_dir).parents[1] if len(Path(cfg.dg_zip_dir).parents) > 1 else None
+                    found = sorted(drive.rglob(f'{name}*.zip'))[:1] if drive and drive.exists() else []
+                    if not found:
+                        log(f'{z} not found (nor anywhere in {drive}): training without {name}')
+                        continue
+                    z = found[0]
+                    log(f'{name}: using {z}')
                 with zipfile.ZipFile(z) as f:
                     f.extractall(cfg.dg_dir)
             _DG[name] = DgTrainKit(str(local), notes)
