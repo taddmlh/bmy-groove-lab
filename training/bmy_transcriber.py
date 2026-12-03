@@ -425,7 +425,7 @@ def dg_kits(cfg):
                     log(f'{name}: using {z}')
                 with zipfile.ZipFile(z) as f:
                     f.extractall(cfg.dg_dir)
-            _DG[name] = DgTrainKit(str(local), notes)
+            _DG[name] = DgTrainKit(str(local), notes, cache_mb=cfg.dg_cache_mb)
     return _DG
 
 
@@ -892,6 +892,8 @@ class PrepConfig:
     p_dg: float = 0.2                   # 2026-12-02: through a DrumGizmo multi-mic kit with a random mic mix
     dg_zip_dir: str = '/content/drive/MyDrive/BMY_Transcriber/drumgizmo'   # DRSKit.zip, MuldjordKit3.zip
     dg_dir: str = '/content/dgkits'     # unzipped here (local disk)
+    dg_cache_mb: int = 500              # per kit (all mics per hit). 2026-12-03: 1500 each + the free kits' 1500 ran
+                                        # Colab's 12.7 GB out of RAM (perc4's first try, the first run with these kits)
     p_vcsl: float = 0.6                 # (perc3: 0.8) ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
     vcsl_dir: str = '/content/vcsl'     # where VCSL's percussion folders are cloned (local disk)
     p_sfz_kit: float = 0.45             # ... or through a free multi-sampled acoustic kit (sfz_kits.KITS); the rest: E-GMD's TD-17 audio
