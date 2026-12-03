@@ -413,6 +413,8 @@ def dg_kits(cfg):
             local = Path(cfg.dg_dir) / name
             if not local.exists():
                 z = Path(cfg.dg_zip_dir) / f'{name}.zip'
+                if not z.exists() and (Path(cfg.dg_zip_dir).parent / f'{name}.zip').exists():
+                    z = Path(cfg.dg_zip_dir).parent / f'{name}.zip'     # straight in BMY_Transcriber (where Matt has them)
                 if not z.exists():                 # also accept the zip anywhere in My Drive (e.g. dropped at the top)
                     drive = Path(cfg.dg_zip_dir).parents[1] if len(Path(cfg.dg_zip_dir).parents) > 1 else None
                     found = sorted(drive.rglob(f'{name}*.zip'))[:1] if drive and drive.exists() else []
