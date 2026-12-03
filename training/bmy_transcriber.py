@@ -743,6 +743,8 @@ class VcslPercussion:
             self._cache[key] = y / (np.abs(y).max() + 1e-9)
         return self._cache[key]
 
+    p_slap = 0.0
+
     def render(self, labels, seconds: float, rnd: random.Random) -> np.ndarray:
         out = np.zeros(int(seconds * SR) + SR, np.float32)
         pick, tone, cache = {}, {}, {}
@@ -751,7 +753,7 @@ class VcslPercussion:
                 pick[p] = self.pools[p][rnd.choice(sorted(self.pools[p]))]
                 # 2026-12-03 (perc3): per clip, each drum gets its own tuning (+-3 semitones) and, for hand drums,
                 # sometimes a "slap" (brighter, shorter): one recorded set must not define what a conga is
-                tone[p] = (2 ** (rnd.uniform(-3, 3) / 12), p in HAND_NOTES and rnd.random() < 0.4, rnd.uniform(0.6, 2.0), rnd.uniform(0.04, 0.15))
+                tone[p] = (2 ** (rnd.uniform(-3, 3) / 12), p in HAND_NOTES and rnd.random() < self.p_slap, rnd.uniform(0.6, 2.0), rnd.uniform(0.04, 0.15))
             f = rnd.choice(pick[p])
             if (f, p) not in cache:
                 y0 = self._load(f, p in self.SHAKEN)
@@ -778,6 +780,8 @@ def vcsl_percussion(cfg):
     global _VCSL
     if _VCSL is None and cfg.p_vcsl > 0:
         _VCSL = VcslPercussion(cfg.vcsl_dir)
+    if _VCSL is not None:
+        _VCSL.p_slap = cfg.p_slap
     return _VCSL
 
 
@@ -882,11 +886,13 @@ class PrepConfig:
     test_hours: float = 2.0
     p_gs_kit: float = 0.10              # re-render the performance through a GeneralUser GS kit
     p_buzz: float = 0.35                # snare-wire buzz on every kick (never labelled as snare)
-    p_aux: float = 0.5                  # add auxiliary percussion parts (labelled as the PERC classes)
+    p_aux: float = 0.35                 # add auxiliary percussion parts (labelled as the PERC classes) (perc3: 0.5)
+    aux_db: tuple = (-18.0, -3.0)       # percussion level against the kit, RMS dB (perc3: -14..0: hats turned to snare)
+    p_slap: float = 0.0                 # hand-drum 'slap' shaping per drum per clip (perc3: 0.4; looked like snare/hats)
     p_dg: float = 0.2                   # 2026-12-02: through a DrumGizmo multi-mic kit with a random mic mix
     dg_zip_dir: str = '/content/drive/MyDrive/BMY_Transcriber/drumgizmo'   # DRSKit.zip, MuldjordKit3.zip
     dg_dir: str = '/content/dgkits'     # unzipped here (local disk)
-    p_vcsl: float = 0.8                 # ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
+    p_vcsl: float = 0.6                 # (perc3: 0.8) ... played by real recorded percussion (VCSL, CC0) instead of GeneralUser GS
     vcsl_dir: str = '/content/vcsl'     # where VCSL's percussion folders are cloned (local disk)
     p_sfz_kit: float = 0.45             # ... or through a free multi-sampled acoustic kit (sfz_kits.KITS); the rest: E-GMD's TD-17 audio
     sfz_kits: tuple = ()                # which free kits ('' = all in sfz_kits.KITS)
@@ -968,7 +974,7 @@ def prepare(split: str, cfg: PrepConfig, egmd: EGMD, device: str = 'cuda', limit
                                            vcsl=vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
                 hits = sorted(list(hits) + [h for h in aux_hits if h[0] < len(drums) / SR])
                 aux = np.pad(aux, (0, max(0, len(drums) - len(aux))))[:len(drums)]
-                aux = aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(drums ** 2)) * 10 ** (rnd.uniform(-14, 0) / 20)   # perc3: percussion as loud as a real percussionist
+                aux = aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(drums ** 2)) * 10 ** (rnd.uniform(*cfg.aux_db) / 20)   # perc3 -14..0 (as loud as the kit) cost the hats; perc4 back to perc2's -18..-3
                 drums = drums + aux
             drums = augment(normalise(drums, -6), rnd)
             mode = rnd.random()

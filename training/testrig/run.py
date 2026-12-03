@@ -29,6 +29,8 @@ TO5 = {'kick': 'kick', 'snare': 'snare', 'tomHigh': 'tom', 'tomMid': 'tom', 'tom
        'hhClosed': 'hihat', 'hhOpen': 'hihat', 'crash': 'cymbal', 'ride': 'cymbal'}   # percussion: no 5-class equivalent
 C5 = ['kick', 'snare', 'tom', 'hihat', 'cymbal']
 TOL = 0.05                                   # 50 ms, as in the drum-transcription literature
+LAYER = 0.03                                 # another drum within 30 ms = played together (layered)
+VCSL = None
 
 
 # ----------------------------------------------------------------------------- rendering
@@ -65,6 +67,8 @@ def write_files(base: Path, y, played):
 def build(args):
     out = Path(args.out).resolve()
     (out / 'audio').mkdir(parents=True, exist_ok=True)
+    global VCSL
+    VCSL = bt.VcslPercussion(args.vcsl) if args.vcsl else None
     kits = {}
     for k in args.kits.split(','):
         kits[k] = sfz_kits.SfzKit(sfz_kits.fetch_kit(k, args.kit_dir), notes=sfz_kits.KITS[k].get('notes'))
@@ -73,7 +77,8 @@ def build(args):
         hits = [h for h in fn() if h[1] in bt.PITCH_CLASS]
         for k in kits:
             y, played = render(hits, kits, k, None)
-            conds = ('dry', 'mixed', 'buzz') + (('shaker',) if args.sf2 else ()) + (('stem',) if args.demucs else ())
+            conds = ('dry', 'mixed', 'buzz') + (('shaker',) if args.sf2 else ()) + (('stem',) if args.demucs else ()) \
+                + (('perc',) if args.vcsl else ())
             if args.conds:
                 conds = tuple(c for c in conds if c in args.conds.split(','))
             for cond in conds:
@@ -85,6 +90,16 @@ def build(args):
                     aux = aux[:len(y)]
                     truth_hits = sorted(played + [h for h in aux_hits if h[0] < len(y) / bt.SR - 1])
                     z = y + aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(y ** 2)) * 10 ** (-8 / 20)
+                    z = bt.augment(bt.normalise(z, -6), rs)
+                elif cond == 'perc':                      # 2026-12-03: real hand drums / wood / bells (VCSL) playing a
+                    bpm, feel = TEMPO[sname]             # repeating part ON the groove's grid, so most strokes land on a
+                    kinds = rs.sample(['congas', 'congas', 'bongos', 'woodblock', 'cowbell', 'claves'], rs.choice([1, 2]))
+                    kicks = [t for t, p_, _ in played if bt.PITCH_CLASS[p_] == 'kick']    # hat / kick / snare (Rosanna)
+                    aux, aux_hits = bt.render_aux(len(y) / bt.SR, bpm, rs, args.sf2, 0.3, feel, kinds, kicks, vcsl=VCSL, p_vcsl=1.0)
+                    aux = np.pad(aux, (0, max(0, len(y) - len(aux))))[:len(y)]
+                    truth_hits = sorted(played + [h for h in aux_hits if h[0] < len(y) / bt.SR - 1])
+                    lvl = rs.uniform(-12.0, 0.0)          # against the kit, RMS dB: a percussionist in the room
+                    z = y + aux / (np.sqrt(np.mean(aux ** 2)) + 1e-9) * np.sqrt(np.mean(y ** 2)) * 10 ** (lvl / 20)
                     z = bt.augment(bt.normalise(z, -6), rs)
                 elif cond == 'stem':                      # 2026-12-02: the real-song path. Mixed drums + a generated
                     bpm, _ = TEMPO[sname]                 # backing band, then Demucs htdemucs pulls the drums back out
@@ -164,6 +179,7 @@ def score(truth, results):
         cnt = defaultdict(lambda: np.zeros(3, int))       # key -> tp, fp, fn
         conf = defaultdict(int)                           # (false class, what was really there) -> n
         ghost = defaultdict(lambda: np.zeros(2, int))     # velocity band -> found, total (snare only)
+        lay = defaultdict(lambda: np.zeros(2, int))       # (class, cond, what it's played with | 'alone') -> found, total
         for wav, ref in truth.items():
             sname, kit, cond = Path(wav).stem.split('__')
             est = res.get(wav, [])
@@ -171,6 +187,18 @@ def score(truth, results):
                 rc = [t for t, d, v in ref if (TO5.get(d) if five else d) == c]
                 ec = [h['time'] for h in est if (h['cls'] if five else h.get('model')) == c]   # BMY's cls is already 5-class
                 pairs, miss, extra = match(rc, ec)
+                missed = list(miss)
+                for t, d, v in ref:                           # 2026-12-03 (Matt): a drum on top of another (conga on a hat)
+                    if (TO5.get(d) if five else d) != c:
+                        continue
+                    with_ = sorted({(TO5.get(d2, d2) if five else d2) for t2, d2, _ in ref if abs(t2 - t) <= LAYER} - {c})
+                    found = t not in missed
+                    if not found:
+                        missed.remove(t)
+                    for cc in (cond, '*'):
+                        lay[(c, cc, 'alone' if not with_ else 'layered')] += (found, 1)
+                        for o in with_:
+                            lay[(c, cc, 'with ' + o)] += (found, 1)
                 for key in [(sname, kit, cond, c), ('*', kit, cond, c), (sname, '*', '*', c), ('*', '*', cond, c), ('*', '*', '*', c)]:
                     cnt[key] += (len(pairs), len(extra), len(miss))
                 for e in extra:                           # what was actually there?
@@ -182,7 +210,7 @@ def score(truth, results):
                         if d == 'snare':
                             band = 'ghost <50' if v < 50 else ('soft 50-89' if v < 90 else 'accent 90+')
                             ghost[band] += (t in got, 1)
-        S[label] = dict(cnt=cnt, conf=conf, ghost=ghost, classes=classes)
+        S[label] = dict(cnt=cnt, conf=conf, ghost=ghost, lay=lay, classes=classes)
     return S
 
 
@@ -190,7 +218,7 @@ def report(S, truth, path):
     L = []
     w = L.append
     kits = sorted({Path(k).stem.split('__')[1] for k in truth})
-    conds = [c for c in ('dry', 'mixed', 'buzz', 'shaker', 'stem') if any(Path(k).stem.endswith('__' + c) for k in truth)]
+    conds = [c for c in ('dry', 'mixed', 'buzz', 'shaker', 'stem', 'perc') if any(Path(k).stem.endswith('__' + c) for k in truth)]
     scen = list(SCENARIOS)
     w('BMY TRANSCRIBER TEST RIG')
     w(f'{len(truth)} files: {len(scen)} grooves x {len(kits)} kits ({", ".join(kits)}) x conditions. '
@@ -233,6 +261,23 @@ def report(S, truth, path):
             if g[1]:
                 w(f'  {band:11s} {g[0]:4d} / {g[1]:<4d} ({g[0] / g[1]:.0%})')
         w('')
+        w('Recall alone vs layered (another drum within 30 ms), all conditions; then the 4 commonest partners:')
+        lay = s['lay']
+        for c in classes:
+            a, l = lay[(c, '*', 'alone')], lay[(c, '*', 'layered')]
+            if not a[1] + l[1]:
+                continue
+            part = sorted([(k[2][5:], v) for k, v in lay.items() if k[0] == c and k[1] == '*' and k[2].startswith('with ')], key=lambda kv: -kv[1][1])[:4]
+            r = lambda x: f'{x[0] / x[1]:.2f} ({x[1]})' if x[1] else '   -    '
+            w(f'  {c:10s} alone {r(a):12s} layered {r(l):12s} ' + '  '.join(f'+{o} {r(v)}' for o, v in part))
+        if 'perc' in conds:
+            w('  in the perc condition only:')
+            for c in classes:
+                a, l = lay[(c, 'perc', 'alone')], lay[(c, 'perc', 'layered')]
+                if a[1] + l[1]:
+                    r = lambda x: f'{x[0] / x[1]:.2f} ({x[1]})' if x[1] else '   -    '
+                    w(f'    {c:10s} alone {r(a):12s} layered {r(l)}')
+        w('')
     Path(path).write_text('\n'.join(L))
     return '\n'.join(L)
 
@@ -248,6 +293,7 @@ if __name__ == '__main__':
     ap.add_argument('--sf2', default='', help='GeneralUser GS .sf2: adds a "shaker" condition (needs fluidsynth)')
     ap.add_argument('--skip-render', action='store_true')
     ap.add_argument('--demucs', action='store_true', help="adds a 'stem' condition: drums + generated backing -> Demucs (needs --sf2, torch, demucs)")
+    ap.add_argument('--vcsl', default='', help="VCSL clone (bt.fetch_vcsl): adds a 'perc' condition, real hand drums / wood / bells on the groove's grid (needs --sf2)")
     ap.add_argument('--conds', default='', help='render only these conditions (comma list), keeping the rest of truth.json')
     ap.add_argument('--play', action='store_true', help='also score each transcriber after the playability pass')
     args = ap.parse_args()
