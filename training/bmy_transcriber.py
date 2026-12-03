@@ -888,6 +888,9 @@ class PrepConfig:
     p_buzz: float = 0.35                # snare-wire buzz on every kick (never labelled as snare)
     p_aux: float = 0.35                 # add auxiliary percussion parts (labelled as the PERC classes) (perc3: 0.5)
     aux_db: tuple = (-18.0, -3.0)       # percussion level against the kit, RMS dB (perc3: -14..0: hats turned to snare)
+    hats_first: bool = True             # perc5: shaken percussion only behind a kit that keeps time; busy hat parts mostly bare
+    style_weight: dict = field(default_factory=lambda: dict(funk=2.5, soul=2.5, hiphop=2.0, neworleans=2.0, afrobeat=2.0,
+                                                            pop=1.5, dance=1.5, reggae=1.5))   # train clips (perc5)
     p_slap: float = 0.0                 # hand-drum 'slap' shaping per drum per clip (perc3: 0.4; looked like snare/hats)
     p_dg: float = 0.2                   # 2026-12-02: through a DrumGizmo multi-mic kit with a random mic mix
     dg_zip_dir: str = '/content/drive/MyDrive/BMY_Transcriber/drumgizmo'   # DRSKit.zip, MuldjordKit3.zip
@@ -924,7 +927,11 @@ def prepare(split: str, cfg: PrepConfig, egmd: EGMD, device: str = 'cuda', limit
     have = sum(int(np.load(p)['lens'].sum()) for p in out.glob('shard_*.npz')) / FPS     # seconds already prepared
     need = hours * 3600 - have
     rows, tot = [], 0.0                                  # clips not tried yet, until the target hours are covered
-    for r in egmd.select(split, 1e9, seed=cfg.seed):
+    pool = egmd.select(split, 1e9, seed=cfg.seed)
+    if split == 'train' and cfg.style_weight:            # perc5: more of the styles with busy, syncopated hats (weighted shuffle)
+        wr = random.Random(f'{cfg.seed}-style')
+        pool = sorted(pool, key=lambda r: -wr.random() ** (1.0 / cfg.style_weight.get(r['style'].split('/')[0], 1.0)))
+    for r in pool:
         if tot >= need:
             break
         if key(r) in done:
@@ -968,11 +975,20 @@ def prepare(split: str, cfg: PrepConfig, egmd: EGMD, device: str = 'cuda', limit
                 drums = read_wav(egmd.read(r['audio_filename']))
             if rnd.random() < cfg.p_buzz:                            # snare wires rattling under the kick (unlabelled)
                 drums = kick_buzz(drums, hits, rnd)
-            if rnd.random() < cfg.p_aux:                             # shaker, tambourine, bells, hand drums, woodblocks (labelled)
-                bpm_a = float(r['bpm']) if r.get('bpm') else rnd.uniform(70, 160)
+            bpm_a = float(r['bpm']) if r.get('bpm') else rnd.uniform(70, 160)
+            # perc5, "hats first" (Matt on Cissy Strut: no drummer plays only a shaker; a shaker works BEHIND the hats).
+            # perc2-4 heard busy real hat parts as shaker / tambourine. So: a busy hat / ride part (>= 2.5 strokes a beat)
+            # mostly gets no percussion, and shaken percussion only plays where the kit keeps time (>= 1 stroke a beat).
+            keep = sum(PITCH_CLASS.get(h[1]) in ('hhClosed', 'hhOpen', 'ride') for h in hits) / max(1.0, dur * bpm_a / 60)
+            p_aux = cfg.p_aux * (0.3 if cfg.hats_first and keep >= 2.5 else 1.0)
+            aux_kinds = None
+            if cfg.hats_first and keep < 1.0:
+                aux_kinds = rnd.sample(['congas', 'congas', 'bongos', 'cowbell', 'claves', 'woodblock', 'triangle', 'agogo'],
+                                       1 if rnd.random() < 0.7 else 2)
+            if rnd.random() < p_aux:                                 # shaker, tambourine, bells, hand drums, woodblocks (labelled)
                 t0 = min((h[0] for h in hits), default=0.0)
                 kicks = [h[0] for h in hits if PITCH_CLASS.get(h[1]) == 'kick']
-                aux, aux_hits = render_aux(len(drums) / SR + 0.1, bpm_a, rnd, cfg.sf2, t0, kicks=kicks,
+                aux, aux_hits = render_aux(len(drums) / SR + 0.1, bpm_a, rnd, cfg.sf2, t0, kinds=aux_kinds, kicks=kicks,
                                            vcsl=vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
                 hits = sorted(list(hits) + [h for h in aux_hits if h[0] < len(drums) / SR])
                 aux = np.pad(aux, (0, max(0, len(drums) - len(aux))))[:len(drums)]
