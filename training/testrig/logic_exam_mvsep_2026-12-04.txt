@@ -1,0 +1,50 @@
+01_funk_16th_hats.mid                start    0.04s  kick/snare matched 94/94
+02_funk_syncopated_hats.mid          start   24.03s  kick/snare matched 76/76
+03_halftime_shuffle_ghosts.mid       start   49.04s  kick/snare matched 67/68
+04_soul_shaker_behind_hats.mid       start   76.95s  kick/snare matched 45/45
+05_rock_congas_on_hats.mid           start  103.03s  kick/snare matched 46/46
+06_pop_tambourine.mid                start  124.84s  kick/snare matched 53/53
+07_reggae_side_stick.mid             start  144.84s  kick/snare matched 15/19
+08_rock_ride_crash.mid               start  176.43s  kick/snare matched 54/54
+09_ballad_quiet_hats.mid             start  195.18s  kick/snare matched 42/42
+10_hiphop_swung_16ths.mid            start  230.47s  kick/snare matched 67/71
+11_latin_cowbell_wood_bongos.mid     start  257.14s  kick/snare matched 54/54
+12_plain_rock_8ths.mid               start  280.00s  kick/snare matched 42/42
+13_tom_groove_tambourine.mid         start  300.68s  kick/snare matched 35/38
+
+song                           demucs  mvsep mvsep_plus   lsum perstem2
+01_funk_16th_hats.mid           0.926  0.928  0.910  0.928  0.979
+02_funk_syncopated_hats.mid     0.957  0.966  0.947  0.976  0.987
+03_halftime_shuffle_ghosts.mid  0.964  0.984  0.969  0.973  0.951
+04_soul_shaker_behind_hats.mid  0.595  0.718  0.701  0.792  0.754
+05_rock_congas_on_hats.mid      0.811  0.846  0.839  0.848  0.976
+06_pop_tambourine.mid           0.816  0.827  0.943  0.818  0.876
+07_reggae_side_stick.mid        0.932  0.961  0.936  0.947  0.961
+08_rock_ride_crash.mid          0.846  0.830  0.792  0.822  0.842
+09_ballad_quiet_hats.mid        0.848  0.931  0.913  0.929  0.975
+10_hiphop_swung_16ths.mid       0.916  0.946  0.915  0.940  0.989
+11_latin_cowbell_wood_bongos.m  0.558  0.690  0.650  0.676  0.792
+12_plain_rock_8ths.mid          0.907  0.934  0.880  0.957  0.949
+13_tom_groove_tambourine.mid    0.593  0.636  0.773  0.639  0.810
+MEAN                            0.821  0.861  0.859  0.865  0.911
+
+class       demucs found/false    mvsep found/false   mvsep_plus found/false     lsum found/false   perstem2 found/false
+kick          364/371  F1 0.96 +27      367/371  F1 0.96 +24      367/371  F1 0.96 +24      366/371  F1 0.96 +25      367/371  F1 0.99 +0  
+snare         326/331  F1 0.97 +17      331/331  F1 0.96 +30      331/331  F1 0.96 +30      327/331  F1 0.97 +19      330/331  F1 1.00 +0  
+tomHigh        17/33   F1 0.58 +9        19/33   F1 0.73 +0        19/33   F1 0.73 +0        19/33   F1 0.72 +1        19/33   F1 0.69 +3  
+tomMid          4/27   F1 0.22 +6         6/27   F1 0.32 +4         6/27   F1 0.32 +4         8/27   F1 0.40 +5        13/27   F1 0.48 +14 
+tomFloor       27/89   F1 0.41 +15       24/89   F1 0.40 +6        24/89   F1 0.40 +6        24/89   F1 0.41 +5        58/89   F1 0.72 +15 
+hhClosed      653/764  F1 0.92 +9       685/764  F1 0.94 +2       685/764  F1 0.94 +2       679/764  F1 0.94 +1       751/764  F1 0.99 +2  
+hhOpen          0/6    F1 0.00 +10        0/6    F1 0.00 +9         0/6    F1 0.00 +9         0/6    F1 0.00 +6         6/6    F1 0.92 +1  
+crash          36/37   F1 0.99 +0        32/37   F1 0.93 +0        32/37   F1 0.93 +0        31/37   F1 0.91 +0        35/37   F1 0.97 +0  
+ride           52/81   F1 0.77 +2        54/81   F1 0.72 +15       54/81   F1 0.72 +15       54/81   F1 0.73 +13       51/81   F1 0.70 +14 
+shaker          0/128  F1 0.00 +20       38/128  F1 0.45 +4        38/128  F1 0.45 +4        60/128  F1 0.62 +5        44/128  F1 0.41 +41 
+tambourine     74/176  F1 0.59 +0        77/176  F1 0.61 +1       175/176  F1 0.84 +66       80/176  F1 0.62 +1       122/176  F1 0.81 +3  
+bell            2/64   F1 0.06 +6        29/64   F1 0.53 +16       29/64   F1 0.53 +16       28/64   F1 0.52 +16       45/64   F1 0.81 +2  
+handDrum       51/120  F1 0.52 +24       72/120  F1 0.62 +39       90/120  F1 0.54 +126      71/120  F1 0.60 +45       84/120  F1 0.82 +0  
+wood            2/32   F1 0.11 +1        14/32   F1 0.56 +4        14/32   F1 0.56 +4        14/32   F1 0.52 +8         3/32   F1 0.15 +5  
+demucs pooled F1 0.801  missed heard as: shaker->nothing 64, hhClosed->snare 47, hhClosed->nothing 30, shaker->hhClosed 27, bell->hhClosed 24, handDrum->kick 22, handDrum->hhClosed 20
+mvsep pooled F1 0.840  missed heard as: shaker->nothing 57, tambourine->nothing 20, hhClosed->snare 19, tomFloor->kick/tambourine 18, hhClosed->nothing 17, tomFloor->kick 15, tambourine->hhClosed 15
+mvsep_plus pooled F1 0.842  missed heard as: shaker->nothing 57, tomFloor->kick/tambourine 25, hhClosed->nothing 17, hhClosed->snare 14, hhClosed->crash/kick 10, tomFloor->kick 8, ride->ride 8
+lsum pooled F1 0.845  missed heard as: shaker->nothing 49, hhClosed->snare 23, tomFloor->kick/tambourine 22, hhClosed->nothing 18, tambourine->nothing 18, tomFloor->kick 14, tambourine->hhClosed 13
+perstem2 pooled F1 0.899  missed heard as: shaker->nothing 57, wood->nothing 12, tambourine->nothing 11, ride->ride/snare 10, bell->hhClosed 10, tomFloor->nothing 8, ride->ride 8
