@@ -1,0 +1,137 @@
+{
+ "classes": [
+  "kick",
+  "snare",
+  "tomHigh",
+  "tomMid",
+  "tomFloor",
+  "hhClosed",
+  "hhOpen",
+  "crash",
+  "ride",
+  "shaker",
+  "tambourine",
+  "bell",
+  "handDrum",
+  "wood"
+ ],
+ "thresholds": [
+  0.6500000000000002,
+  0.6500000000000002,
+  0.5500000000000002,
+  0.7000000000000002,
+  0.6500000000000002,
+  0.6000000000000002,
+  0.7500000000000002,
+  0.40000000000000013,
+  0.6500000000000002,
+  0.2,
+  0.15,
+  0.15,
+  0.15,
+  0.6000000000000002
+ ],
+ "sr": 44100,
+ "hop": 441,
+ "fps": 100.0,
+ "nfft": 2048,
+ "n_mels": 128,
+ "fmin": 30.0,
+ "fmax": 16000.0,
+ "mel": "htk, slaney norm",
+ "log": "ln(power + 1e-7)",
+ "input_peak_dbfs": -1,
+ "window": "periodic hann, centred, reflect padding",
+ "min_gap_frames": 3,
+ "test": {
+  "kick": {
+   "precision": 0.931,
+   "recall": 0.879,
+   "f1": 0.905,
+   "n": 7144
+  },
+  "snare": {
+   "precision": 0.951,
+   "recall": 0.759,
+   "f1": 0.844,
+   "n": 12175
+  },
+  "tomHigh": {
+   "precision": 0.762,
+   "recall": 0.76,
+   "f1": 0.761,
+   "n": 668
+  },
+  "tomMid": {
+   "precision": 0.905,
+   "recall": 0.771,
+   "f1": 0.833,
+   "n": 446
+  },
+  "tomFloor": {
+   "precision": 0.718,
+   "recall": 0.794,
+   "f1": 0.754,
+   "n": 929
+  },
+  "hhClosed": {
+   "precision": 0.846,
+   "recall": 0.748,
+   "f1": 0.794,
+   "n": 9155
+  },
+  "hhOpen": {
+   "precision": 0.787,
+   "recall": 0.567,
+   "f1": 0.659,
+   "n": 769
+  },
+  "crash": {
+   "precision": 0.549,
+   "recall": 0.695,
+   "f1": 0.613,
+   "n": 177
+  },
+  "ride": {
+   "precision": 0.771,
+   "recall": 0.86,
+   "f1": 0.813,
+   "n": 3785
+  },
+  "shaker": {
+   "precision": 0.827,
+   "recall": 0.593,
+   "f1": 0.691,
+   "n": 3656
+  },
+  "tambourine": {
+   "precision": 0.949,
+   "recall": 1.0,
+   "f1": 0.974,
+   "n": 1171
+  },
+  "bell": {
+   "precision": 0.359,
+   "recall": 0.617,
+   "f1": 0.454,
+   "n": 481
+  },
+  "handDrum": {
+   "precision": 0.207,
+   "recall": 0.386,
+   "f1": 0.27,
+   "n": 451
+  },
+  "wood": {
+   "precision": 0.947,
+   "recall": 0.767,
+   "f1": 0.848,
+   "n": 610
+  },
+  "all": {
+   "precision": 0.851,
+   "recall": 0.77,
+   "f1": 0.809
+  }
+ }
+}

@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261203k';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261203k';
-import { detectGrid, barTimes } from './beats.js?b=20261203k';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261203k';
-import { buildBank, bankFileName } from './bank.js?b=20261203k';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261203k';
-import { oafHits, loadOaf } from './oaf.js?b=20261203k';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261203k';
-import { denoise } from './denoise.js?b=20261203k';
-import { playability } from './playable.js?b=20261203k';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261203k';
-import { percussionRoles, percParts } from './roles.js?b=20261203k';
-import { laneIcon } from './glyphs.js?b=20261203k';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261203k';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261203k';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261203k';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261204a';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261204a';
+import { detectGrid, barTimes } from './beats.js?b=20261204a';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261204a';
+import { buildBank, bankFileName } from './bank.js?b=20261204a';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261204a';
+import { oafHits, loadOaf } from './oaf.js?b=20261204a';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261204a';
+import { denoise } from './denoise.js?b=20261204a';
+import { playability } from './playable.js?b=20261204a';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261204a';
+import { percussionRoles, percParts } from './roles.js?b=20261204a';
+import { laneIcon } from './glyphs.js?b=20261204a';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION } from './demucs.js?b=20261204a';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261204a';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261204a';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2057,7 +2057,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-03k';
+const BUILD = '2026-12-04a';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
