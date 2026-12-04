@@ -377,8 +377,10 @@ def fetch_kit(name: str, dest: str = '/content/kits') -> str:
     import subprocess
     k = KITS[name]
     d = Path(dest) / name
-    if not (d / k['sfz']).exists():
+    if not (d / '.complete').exists():                  # 2026-12-05: a clone cut short (stopped cell, crash) left a kit
+        subprocess.run(['rm', '-rf', str(d)], check=True)  # with missing samples -> LibsndfileError; clone again
         d.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['git', 'clone', '-q', '--depth', '1', f"https://github.com/sfzinstruments/{k['repo']}", str(d)], check=True)
         subprocess.run(['rm', '-rf', str(d / '.git')], check=True)          # the samples are all we need: halves the disk use
+        (d / '.complete').touch()
     return str(d / k['sfz'])
