@@ -1,0 +1,48 @@
+01_funk_16th_hats.mid                start    0.04s  kick/snare matched 94/94
+02_funk_syncopated_hats.mid          start   24.03s  kick/snare matched 76/76
+03_halftime_shuffle_ghosts.mid       start   49.04s  kick/snare matched 67/68
+04_soul_shaker_behind_hats.mid       start   76.95s  kick/snare matched 45/45
+05_rock_congas_on_hats.mid           start  103.03s  kick/snare matched 46/46
+06_pop_tambourine.mid                start  124.84s  kick/snare matched 53/53
+07_reggae_side_stick.mid             start  144.84s  kick/snare matched 15/19
+08_rock_ride_crash.mid               start  176.43s  kick/snare matched 54/54
+09_ballad_quiet_hats.mid             start  195.18s  kick/snare matched 42/42
+10_hiphop_swung_16ths.mid            start  230.47s  kick/snare matched 67/71
+11_latin_cowbell_wood_bongos.mid     start  257.14s  kick/snare matched 54/54
+12_plain_rock_8ths.mid               start  280.00s  kick/snare matched 42/42
+13_tom_groove_tambourine.mid         start  300.68s  kick/snare matched 35/38
+
+song                            perc2  perc4  perc5
+01_funk_16th_hats.mid           0.913  0.926  0.920
+02_funk_syncopated_hats.mid     0.950  0.957  0.945
+03_halftime_shuffle_ghosts.mid  0.947  0.964  0.949
+04_soul_shaker_behind_hats.mid  0.576  0.595  0.555
+05_rock_congas_on_hats.mid      0.848  0.811  0.701
+06_pop_tambourine.mid           0.791  0.816  0.814
+07_reggae_side_stick.mid        0.833  0.932  0.901
+08_rock_ride_crash.mid          0.839  0.846  0.707
+09_ballad_quiet_hats.mid        0.883  0.848  0.814
+10_hiphop_swung_16ths.mid       0.911  0.916  0.937
+11_latin_cowbell_wood_bongos.m  0.592  0.558  0.571
+12_plain_rock_8ths.mid          0.904  0.907  0.866
+13_tom_groove_tambourine.mid    0.478  0.593  0.388
+MEAN                            0.805  0.821  0.774
+
+class        perc2 found/false    perc4 found/false    perc5 found/false
+kick          367/371  F1 0.96 +28      364/371  F1 0.96 +27      367/371  F1 0.96 +23 
+snare         330/331  F1 0.93 +47      326/331  F1 0.97 +17      329/331  F1 0.98 +13 
+tomHigh        19/33   F1 0.72 +1        17/33   F1 0.58 +9         9/33   F1 0.38 +6  
+tomMid          7/27   F1 0.35 +6         4/27   F1 0.22 +6         9/27   F1 0.39 +10 
+tomFloor       29/89   F1 0.43 +17       27/89   F1 0.41 +15       60/89   F1 0.68 +27 
+hhClosed      664/764  F1 0.92 +13      653/764  F1 0.92 +9       648/764  F1 0.88 +68 
+hhOpen          0/6    F1 0.00 +2         0/6    F1 0.00 +10        0/6    F1 0.00 +2  
+crash          33/37   F1 0.93 +1        36/37   F1 0.99 +0        25/37   F1 0.81 +0  
+ride           54/81   F1 0.68 +25       52/81   F1 0.77 +2        44/81   F1 0.58 +27 
+shaker          4/128  F1 0.05 +17        0/128  F1 0.00 +20        0/128  F1 0.00 +0  
+tambourine     35/176  F1 0.32 +5        74/176  F1 0.59 +0         7/176  F1 0.08 +0  
+bell            6/64   F1 0.14 +18        2/64   F1 0.06 +6         3/64   F1 0.04 +84 
+handDrum       51/120  F1 0.56 +12       51/120  F1 0.52 +24       10/120  F1 0.15 +1  
+wood            3/32   F1 0.15 +4         2/32   F1 0.11 +1         2/32   F1 0.12 +0  
+perc2 pooled F1 0.790  missed heard as: shaker->nothing 62, tambourine->nothing 49, hhClosed->snare 36, hhClosed->nothing 29, bell->hhClosed 28, shaker->hhClosed 21, handDrum->hhClosed 20
+perc4 pooled F1 0.801  missed heard as: shaker->nothing 64, hhClosed->snare 47, hhClosed->nothing 30, shaker->hhClosed 27, bell->hhClosed 24, handDrum->kick 22, handDrum->hhClosed 20
+perc5 pooled F1 0.750  missed heard as: hhClosed->snare 70, shaker->nothing 64, handDrum->hhClosed 28, handDrum->hhClosed/kick 27, bell->hhClosed 27, tambourine->bell 27, shaker->hhClosed 25
