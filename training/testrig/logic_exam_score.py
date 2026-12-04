@@ -1,9 +1,9 @@
-# Scores perc models on Matt's Logic bounce of the make_exam_midi.py songs (2026-12-04): aligns each song on kick +
-# snare, then scores every class against the MIDI. Paths are this session's; see logic_exam_drums_2026-12-04.txt.
+# Scores transcriptions (/tmp/mex/full_<name>.json, first name = alignment reference) of Matt's Logic bounce of the
+# make_exam_midi.py songs against the MIDI (2026-12-04). See logic_exam_*_2026-12-04.txt.
 import json, sys, collections, numpy as np
 sys.path.insert(0, '/home/claude/repo/training'); import bmy_transcriber as bt
 TR = json.load(open('/tmp/exam_midi/truth.json')); songs = sorted(TR)
-M = {n: [(h['time'], h['model']) for h in list(json.load(open(f'/tmp/mex/full_{n}.json')).values())[0]] for n in ('perc2', 'perc4', 'perc5')}
+M = {n: [(h['time'], h['model']) for h in list(json.load(open(f'/tmp/mex/full_{n}.json')).values())[0]] for n in sys.argv[1:]}
 def truth(s): return [(t, bt.PITCH_CLASS[p]) for t, p, v in TR[s]['notes'] if p in bt.PITCH_CLASS]
 def match(T, B, off, tol=0.05):
     used = set(); res = []
@@ -19,7 +19,7 @@ def match(T, B, off, tol=0.05):
         res.append((t, c, hit is not None))
     return res, used
 # align each song on kick+snare(+side) with perc4, in order
-ref = [(t, c) for t, c in M['perc4'] if c in ('kick', 'snare')]
+ref = [(t, c) for t, c in M[sys.argv[1]] if c in ('kick', 'snare')]
 pos, offs = 0.0, {}
 for s in songs:
     T = [(t, c) for t, c in truth(s) if c in ('kick', 'snare')]
@@ -47,7 +47,7 @@ for s in songs:
     rows.append(row)
 print(f'{"song":30s} ' + ' '.join(f'{n:>6s}' for n in M))
 for r in rows: print(f'{r[0]:30s} ' + ' '.join(f'{x:6.3f}' for x in r[1:]))
-print(f'{"MEAN":30s} ' + ' '.join(f'{np.mean([r[i] for r in rows]):6.3f}' for i in range(1, 4)))
+print(f'{"MEAN":30s} ' + ' '.join(f'{np.mean([r[i] for r in rows]):6.3f}' for i in range(1, len(M) + 1)))
 print()
 classes = sorted({c for n in agg for c in agg[n]}, key=lambda c: bt.CLASSES.index(c) if c in bt.CLASSES else 99)
 print(f'{"class":11s} ' + '   '.join(f'{n + " found/false":>18s}' for n in M))
