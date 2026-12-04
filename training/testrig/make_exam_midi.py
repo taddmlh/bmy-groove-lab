@@ -98,6 +98,14 @@ SONGS = [
         'snare': '....X.......X...',
         'kick':  'X.......X.X.....'},
      {'tomH': 'xx..', 'tomF': '..xx'}, {'snare': 'XXXX', 'tomH': '....XXXX', 'tomM': '........XXXX', 'tomF': '............XXXX'}),
+    ('tom_groove_tambourine', 128, 4, 0.0, {              # driving floor-tom 8ths instead of hats, rack toms between,
+        'tomF':  'X.x.x.x.X.x.x.x.',                          # tambourine shaken behind (Matt: "Bring It On Down")
+        'tomH':  '..............x.',
+        'tomM':  '.......x........',
+        'snare': '....X.......X...',
+        'kick':  'X.......X.x.....',
+        'tamb':  'xmmmXmmmxmmmXmmm'},
+     {'tomH': 'xx', 'tomM': '..xx'}, {'tomH': 'XxXx', 'tomM': '....XxXx', 'tomF': '........XxXxXXXX'}),
 ]
 
 
