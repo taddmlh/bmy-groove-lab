@@ -1,0 +1,299 @@
+"""BMY's own drum splitter (2026-12-04): a song in, seven stems out -- kick, snare, toms, hihat, cymbals, perc, other.
+
+Why: on Matt's Logic exam (13 known-answer songs with a band), transcribing Demucs' single drum stem scores 0.80;
+transcribing Logic Pro's per-element stems (Kick / Snare / Toms / Hi-Hat / Cymbals / Drums Other) scores 0.90, and
+only Logic keeps the percussion (Demucs files shakers, cowbells and woodblocks under "other"). Open drum splitters
+(LarsNet: non-commercial weights; DrumSep: unclear licence) have no percussion stem. So we train our own.
+
+How:
+- Data: the transcriber's renderers already play each drum from MIDI, so each stem is rendered on its own (same kit,
+  same mic mix, same levels) from E-GMD performances: free SFZ kits, DrumGizmo multi-mic kits, GeneralUser GS;
+  percussion parts (VCSL / GeneralUser) on their own stem; a generated band (FluidSynth) as "other". One linear
+  EQ shared by all stems, so the stems still add up to the mix. Stored mono int16 in .npy shards (memory-mapped).
+- Model: Demucs htdemucs (MIT code and weights), rebuilt with 7 sources. Every weight loads from the pretrained
+  model except the last layer of each branch, which starts as a copy of the pretrained "drums" output for each drum
+  stem (and "other" for other), so training starts from "every stem = all the drums" and learns to split.
+- Training: random ~7.8 s crops, stems panned and re-levelled at random, 30 % of mixes remixed from other clips
+  (Demucs' own trick), L1 on waveforms, AMP, checkpoints in Drive, resumable.
+- Test: Matt's Logic exam (`testrig/logic_exam_score.py`): split the band bounce, transcribe each stem with the
+  BMY model, score against the MIDI. Logic's own stems score 0.90 there; Demucs 0.80.
+"""
+import json
+import math
+import random
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+import bmy_transcriber as bt
+from bmy_transcriber import SR, PITCH_CLASS, log
+
+STEMS = ['kick', 'snare', 'toms', 'hihat', 'cymbals', 'perc', 'other']
+GROUP = {'kick': 'kick', 'snare': 'snare', 'tomHigh': 'toms', 'tomMid': 'toms', 'tomFloor': 'toms',
+         'hhClosed': 'hihat', 'hhOpen': 'hihat', 'crash': 'cymbals', 'ride': 'cymbals',
+         'shaker': 'perc', 'tambourine': 'perc', 'bell': 'perc', 'handDrum': 'perc', 'wood': 'perc'}
+
+
+@dataclass
+class StemConfig(bt.PrepConfig):
+    clip_s: float = 10.0                # stored clip length
+    train_clips: int = 600              # trial: 600 x 10 s = 1.7 h
+    val_clips: int = 40
+    p_dg: float = 0.3                   # DrumGizmo multi-mic kit
+    p_sfz_kit: float = 0.55             # free SFZ kit (of the rest); the remainder: GeneralUser GS kits
+    p_aux: float = 0.6                  # a percussion part (the stem Demucs loses)
+    aux_db: tuple = (-18.0, 0.0)
+    p_band: float = 0.85                # a generated band on "other" (else drums only)
+    backing_db: tuple = (-9.0, 9.0)
+
+
+def _same_rnd(seed):
+    return random.Random(seed)
+
+
+def render_kit_stems(hits, seconds, cfg, seed, split='train'):
+    """Render each drum group alone through ONE kit choice. Same seed per group -> same kit / mic mix / levels.
+    -> {stem: mono float32} for the kit stems (missing groups are silent)."""
+    n = int(seconds * SR)
+    out = {s: np.zeros(n, np.float32) for s in STEMS[:5]}
+    src = _same_rnd(f'{seed}-src').random()
+    by = {}
+    for h in hits:
+        g = GROUP.get(PITCH_CLASS.get(h[1]))
+        if g in out:
+            by.setdefault(g, []).append(h)
+    gs_kit = _same_rnd(f'{seed}-gs').choice(bt.GS_KITS)
+    for g, hs in by.items():
+        rnd = _same_rnd(f'{seed}-kit')                     # identical draws for every group: same kit, mix, levels
+        if src < cfg.p_dg and bt.dg_kits(cfg):
+            r = bt.drums_through_dg(hs, seconds, rnd, cfg)
+            y = r[0] if r else None
+        elif src < cfg.p_dg + (1 - cfg.p_dg) * cfg.p_sfz_kit:
+            y = bt.drums_through_sfz(hs, seconds, rnd, cfg, split)[0]
+        else:
+            y = bt.drums_through_gs(hs, gs_kit, seconds, cfg.sf2)
+        if y is not None:
+            y = y[:n]
+            out[g][:len(y)] += y
+    return out
+
+
+def render_clip(hits, seconds, bpm, cfg, seed, split='train'):
+    """-> float32 [7, n] stems for one clip (hits: [(t, gm_pitch, vel)] within 0..seconds)."""
+    rnd = random.Random(f'{seed}-clip')
+    n = int(seconds * SR)
+    st = render_kit_stems(hits, seconds, cfg, seed, split)
+    kit_rms = math.sqrt(sum(float(np.mean(v ** 2)) for v in st.values())) + 1e-9
+    perc = np.zeros(n, np.float32)
+    if rnd.random() < cfg.p_aux:
+        t0 = min((h[0] for h in hits), default=0.0)
+        kicks = [h[0] for h in hits if PITCH_CLASS.get(h[1]) == 'kick']
+        a, _ = bt.render_aux(seconds + 0.1, bpm, rnd, cfg.sf2, t0, kicks=kicks, vcsl=bt.vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
+        a = np.pad(a, (0, max(0, n - len(a))))[:n]
+        perc = a / (np.sqrt(np.mean(a ** 2)) + 1e-9) * kit_rms * 10 ** (rnd.uniform(*cfg.aux_db) / 20)
+    other = np.zeros(n, np.float32)
+    if rnd.random() < cfg.p_band:
+        b = bt.render_backing(seconds + 0.1, bpm, rnd.randrange(1 << 30), cfg.sf2)
+        b = np.pad(b, (0, max(0, n - len(b))))[:n]
+        other = b / (np.sqrt(np.mean(b ** 2)) + 1e-9) * kit_rms * 10 ** (rnd.uniform(*cfg.backing_db) / 20)
+    S = np.stack([st['kick'], st['snare'], st['toms'], st['hihat'], st['cymbals'], perc, other]).astype(np.float32)
+    if rnd.random() < 0.8:                               # one linear EQ for the whole mix: stems still sum to it
+        lo, lg, hi, hg = rnd.uniform(60, 200), rnd.uniform(-6, 6), rnd.uniform(3000, 9000), rnd.uniform(-8, 6)
+        S = np.stack([bt._shelf(bt._shelf(s, lo, lg, high=False), hi, hg, high=True) for s in S]).astype(np.float32)
+    pk = np.abs(S.sum(0)).max() + 1e-9
+    return S * (0.5 / pk)
+
+
+def prepare_stems(split, cfg, egmd, limit_s=None):
+    """E-GMD performances -> WORK/stems/<split>/shard_XXXXX.npy (int16 [clips, 7, n]). Resumes."""
+    out = Path(cfg.work) / 'stems' / split
+    out.mkdir(parents=True, exist_ok=True)
+    dp = out / 'done.json'
+    done = set(json.load(open(dp))) if dp.exists() else set()
+    want = cfg.train_clips if split == 'train' else cfg.val_clips
+    have = sum(np.load(p, mmap_mode='r').shape[0] for p in out.glob('shard_*.npy'))
+    rows = [r for r in egmd.select(split, 1e9, seed=cfg.seed) if r['audio_filename'] not in done][:max(0, want - have)]
+    log(f'stems {split}: {have} of {want} clips ready, {len(rows)} to render')
+    buf, ids, shard, t0 = [], [], len(list(out.glob('shard_*.npy'))), time.time()
+    n = int(cfg.clip_s * SR)
+
+    def flush():
+        nonlocal buf, ids, shard
+        if buf:
+            np.save(out / f'shard_{shard:05d}.npy', np.stack(buf))
+            done.update(ids); json.dump(sorted(done), open(dp, 'w'))
+            shard += 1; buf, ids = [], []
+
+    for k, r in enumerate(rows):
+        if limit_s and time.time() - t0 > limit_s:
+            log('time limit reached; run again to continue'); break
+        key = r['audio_filename']
+        try:
+            hits = bt.midi_hits(egmd.read(r['midi_filename']))
+            dur = float(r['duration'])
+            rnd = random.Random(f'{cfg.seed}-{key}-win')
+            s0 = rnd.uniform(0, max(0.0, dur - cfg.clip_s))
+            hs = [(round(t - s0, 4), p, v) for t, p, v in hits if s0 <= t < s0 + cfg.clip_s]
+            if len(hs) < 8:
+                done.add(key); continue
+            bpm = float(r['bpm']) if r.get('bpm') else 100.0
+            S = render_clip(hs, cfg.clip_s, bpm, cfg, f'{cfg.seed}-{key}', split)
+            buf.append(np.clip(S[:, :n] * 32767, -32767, 32767).astype(np.int16)); ids.append(key)
+        except Exception as e:
+            log('skipped', key, type(e).__name__, str(e)[:100]); done.add(key); continue
+        if len(buf) >= 50:
+            flush()
+        if k % 25 == 0:
+            log(f'stems {split}: {k + 1}/{len(rows)}, {(time.time() - t0) / 60:.1f} min')
+    flush()
+
+
+class StemData:
+    """Random training examples from the shards: stereo mix [2, L] and stems [7, 2, L]."""
+
+    def __init__(self, folder, seg_s, remix=0.3, seed=0):
+        self.shards = [np.load(p, mmap_mode='r') for p in sorted(Path(folder).glob('shard_*.npy'))]
+        self.index = [(i, j) for i, s in enumerate(self.shards) for j in range(s.shape[0])]
+        self.L, self.remix, self.rng = int(seg_s * SR), remix, np.random.default_rng(seed)
+
+    def __len__(self):
+        return len(self.index)
+
+    def _crop(self, i, j, k):
+        a = self.shards[i][j, k]
+        o = self.rng.integers(0, max(1, len(a) - self.L))
+        x = np.asarray(a[o:o + self.L], np.float32) / 32767
+        return np.pad(x, (0, self.L - len(x)))
+
+    def example(self):
+        i, j = self.index[self.rng.integers(len(self.index))]
+        mono = []
+        for k in range(len(STEMS)):
+            if self.rng.random() < self.remix:
+                i2, j2 = self.index[self.rng.integers(len(self.index))]
+                mono.append(self._crop(i2, j2, k))
+            else:
+                mono.append(self._crop(i, j, k))
+        st = np.zeros((len(STEMS), 2, self.L), np.float32)
+        for k, m in enumerate(mono):
+            g = 10 ** (self.rng.uniform(-4, 4) / 20)
+            p = self.rng.uniform(0.2, 0.8) * math.pi / 2 if STEMS[k] not in ('kick', 'snare') else math.pi / 4
+            st[k, 0], st[k, 1] = m * g * math.cos(p), m * g * math.sin(p)
+        mix = st.sum(0)
+        s = mix.std() + 1e-5
+        return mix / s, st / s
+
+    def batch(self, b):
+        xs, ys = zip(*(self.example() for _ in range(b)))
+        return np.stack(xs), np.stack(ys)
+
+
+def build_model():
+    """htdemucs with 7 sources; last layers start as copies of the pretrained drums / other outputs."""
+    import torch
+    from demucs.pretrained import get_model
+    from demucs.htdemucs import HTDemucs
+    base = get_model('htdemucs').models[0]
+    args, kw = base._init_args_kwargs
+    kw = dict(kw); kw['sources'] = STEMS
+    m = HTDemucs(*args, **kw)
+    sd, own = base.state_dict(), m.state_dict()
+    m.load_state_dict({k: v for k, v in sd.items() if k in own and own[k].shape == v.shape}, strict=False)
+    src = {s: base.sources.index('drums') for s in STEMS[:6]}
+    src['other'] = base.sources.index('other')
+    with torch.no_grad():
+        for name in ('decoder.3.conv_tr', 'tdecoder.3.conv_tr'):
+            w_old, w_new = sd[name + '.weight'], own[name + '.weight']
+            per_old, per_new = w_old.shape[1] // len(base.sources), w_new.shape[1] // len(STEMS)
+            assert per_old == per_new, (name, w_old.shape, w_new.shape)
+            W, B = dict(m.named_parameters())[name + '.weight'], dict(m.named_parameters())[name + '.bias']
+            for j, s in enumerate(STEMS):
+                i = src[s]
+                W[:, j * per_new:(j + 1) * per_new] = w_old[:, i * per_old:(i + 1) * per_old]
+                B[j * per_new:(j + 1) * per_new] = sd[name + '.bias'][i * per_old:(i + 1) * per_old]
+    return m
+
+
+@dataclass
+class StemTrainConfig:
+    work: str = 'work'
+    steps: int = 4000
+    batch: int = 4
+    lr: float = 3e-4
+    remix: float = 0.3
+    ckpt_every: int = 500
+    val_every: int = 1000
+
+
+def sdr(est, ref):
+    """-> per stem, mean SDR (dB) over the examples where that stem actually plays."""
+    num = (ref ** 2).sum((-1, -2)); den = ((est - ref) ** 2).sum((-1, -2))
+    v = 10 * np.log10((num + 1e-8) / (den + 1e-8))
+    on = num > 1e-3 * num.max(0, keepdims=True)
+    return np.array([v[on[:, k], k].mean() if on[:, k].any() else np.nan for k in range(v.shape[1])])
+
+
+def train_stems(cfg, device='cuda', time_limit_s=None):
+    import torch
+    W = Path(cfg.work)
+    m = build_model().to(device)
+    seg = float(m.segment)
+    data = StemData(W / 'stems' / 'train', seg, cfg.remix)
+    val = StemData(W / 'stems' / 'validation', seg, 0.0, seed=123)
+    vx, vy = val.batch(16)
+    opt = torch.optim.Adam(m.parameters(), lr=cfg.lr)
+    scaler = torch.amp.GradScaler('cuda', enabled=device == 'cuda')
+    ck, step = W / 'stems_ckpt.pt', 0
+    if ck.exists():
+        c = torch.load(ck, map_location=device, weights_only=False)
+        m.load_state_dict(c['model']); opt.load_state_dict(c['opt']); step = c['step']
+        log(f'resumed at step {step}')
+    log(f'{len(data)} train clips, segment {seg:.1f} s, {sum(p.numel() for p in m.parameters()) / 1e6:.1f} M params')
+    t0, run = time.time(), 0.0
+    while step < cfg.steps:
+        if time_limit_s and time.time() - t0 > time_limit_s:
+            log('time limit reached; run again to continue'); break
+        m.train()
+        x, y = data.batch(cfg.batch)
+        x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
+        with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
+            est = m(x)
+            loss = (est.float() - y).abs().mean()
+        opt.zero_grad(set_to_none=True)
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0)
+        scaler.step(opt); scaler.update()
+        step += 1; run = 0.98 * run + 0.02 * loss.item() if step > 1 else loss.item()
+        if step % 100 == 0:
+            log(f'step {step}/{cfg.steps}  loss {run:.4f}  {(time.time() - t0) / 60:.1f} min')
+        if step % cfg.val_every == 0 or step == cfg.steps:
+            m.eval()
+            with torch.no_grad():
+                e = np.concatenate([m(torch.tensor(vx[i:i + 4], device=device)).float().cpu().numpy() for i in range(0, 16, 4)])
+            s = sdr(e, vy)
+            log('validation SDR dB  ' + '  '.join(f'{n} {v:.1f}' for n, v in zip(STEMS, s)))
+        if step % cfg.ckpt_every == 0 or step == cfg.steps:
+            torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), step=step), ck)
+    torch.save(dict(sources=STEMS, state=m.state_dict()), W / 'bmy_stems.pt')
+    log(f'saved {W / "bmy_stems.pt"}')
+
+
+_SPLIT = None
+
+
+def split_song(y, model_path, device='cpu'):
+    """Mono float32 song -> {stem: mono float32}, with the trained splitter."""
+    global _SPLIT
+    import torch
+    from demucs.apply import apply_model
+    if _SPLIT is None:
+        m = build_model()
+        m.load_state_dict(torch.load(model_path, map_location='cpu', weights_only=False)['state'])
+        _SPLIT = m.to(device).eval()
+    x = torch.tensor(np.stack([y, y]), dtype=torch.float32)[None].to(device)
+    ref = x.mean(1); mean, std = ref.mean(), ref.std() + 1e-8
+    with torch.no_grad():
+        out = apply_model(_SPLIT, (x - mean) / std, device=device, split=True, overlap=0.25, progress=False)[0]
+    return {s: (out[i] * std).mean(0).cpu().numpy().astype(np.float32) for i, s in enumerate(STEMS)}
