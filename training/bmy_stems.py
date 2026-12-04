@@ -42,7 +42,8 @@ class StemConfig(bt.PrepConfig):
     train_clips: int = 600              # trial: 600 x 10 s = 1.7 h
     val_clips: int = 40
     p_dg: float = 0.3                   # DrumGizmo multi-mic kit
-    p_sfz_kit: float = 0.55             # free SFZ kit (of the rest); the remainder: GeneralUser GS kits
+    p_sfz_kit: float = 0.8              # free SFZ kit (of the rest); the remainder: GeneralUser GS kits (its drums
+                                        # rendered a group at a time don't add up to the whole kit: kept rare)
     p_aux: float = 0.6                  # a percussion part (the stem Demucs loses)
     aux_db: tuple = (-18.0, 0.0)
     p_band: float = 0.85                # a generated band on "other" (else drums only)
@@ -228,6 +229,16 @@ class StemTrainConfig:
     val_every: int = 1000
 
 
+def stem_loss(est, ref, mix):
+    """L1 per stem, relative to that stem's own level (+ 5 % of the mix's, so a silent stem must stay quiet).
+    2026-12-05: plain L1 over all stems (Demucs' loss) let the trial ignore the quiet stems: hats, cymbals and
+    percussion came out ~50 dB down (silent) on the Logic exam while kick and snare were fine, because a stem
+    20 dB under the kick barely moves a waveform L1."""
+    err = (est - ref).abs().mean((-1, -2))                       # [B, S]
+    lvl = ref.abs().mean((-1, -2)) + 0.05 * mix.abs().mean((-1, -2))[:, None]
+    return (err / lvl).mean()
+
+
 def sdr(est, ref):
     """-> per stem, mean SDR (dB) over the examples where that stem actually plays."""
     num = (ref ** 2).sum((-1, -2)); den = ((est - ref) ** 2).sum((-1, -2))
@@ -265,7 +276,7 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
             with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
                 est = m(x)
-                loss = (est.float() - y).abs().mean()
+            loss = stem_loss(est.float(), y, x)
             scaler.scale(loss / cfg.accum).backward()
             del est, x, y
         scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0)
