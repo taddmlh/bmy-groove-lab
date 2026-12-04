@@ -17,7 +17,7 @@ import pretty_midi
 
 N = dict(kick=36, side=37, snare=38, hhC=42, pedal=44, hhO=46, tomF=43, tomM=45, tomH=48, crash=49, ride=51,
          bell=53, tamb=54, cowbell=56, bongoH=60, bongoL=61, congaM=62, congaH=63, congaL=64, maracas=70,
-         claves=75, woodH=76, woodL=77, shaker=82)
+         claves=75, woodH=76, woodL=77, shaker=70)   # shaker 70 (A#3 in Logic): Logic plays 82 as a snare
 VEL = {'X': 118, 'x': 92, 'm': 72, 'g': 38, 'o': 95}         # accent, normal, medium, ghost, open hat
 PERC = {'tamb', 'cowbell', 'bongoH', 'bongoL', 'congaM', 'congaH', 'congaL', 'maracas', 'claves', 'woodH', 'woodL', 'shaker'}
 
