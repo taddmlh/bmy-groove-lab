@@ -220,7 +220,8 @@ def build_model():
 class StemTrainConfig:
     work: str = 'work'
     steps: int = 4000
-    batch: int = 4
+    batch: int = 2                      # per step on the GPU (4 ran a 15 GB T4 out of memory) ...
+    accum: int = 2                      # ... gradients summed over this many batches: effective batch 4
     lr: float = 3e-4
     remix: float = 0.3
     ckpt_every: int = 500
@@ -238,6 +239,8 @@ def sdr(est, ref):
 def train_stems(cfg, device='cuda', time_limit_s=None):
     import torch
     W = Path(cfg.work)
+    if device == 'cuda':
+        torch.cuda.empty_cache()
     m = build_model().to(device)
     seg = float(m.segment)
     data = StemData(W / 'stems' / 'train', seg, cfg.remix)
@@ -256,13 +259,15 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
         if time_limit_s and time.time() - t0 > time_limit_s:
             log('time limit reached; run again to continue'); break
         m.train()
-        x, y = data.batch(cfg.batch)
-        x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
-        with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
-            est = m(x)
-            loss = (est.float() - y).abs().mean()
         opt.zero_grad(set_to_none=True)
-        scaler.scale(loss).backward()
+        for _ in range(cfg.accum):
+            x, y = data.batch(cfg.batch)
+            x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
+            with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
+                est = m(x)
+                loss = (est.float() - y).abs().mean()
+            scaler.scale(loss / cfg.accum).backward()
+            del est, x, y
         scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0)
         scaler.step(opt); scaler.update()
         step += 1; run = 0.98 * run + 0.02 * loss.item() if step > 1 else loss.item()
@@ -271,7 +276,8 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
         if step % cfg.val_every == 0 or step == cfg.steps:
             m.eval()
             with torch.no_grad():
-                e = np.concatenate([m(torch.tensor(vx[i:i + 4], device=device)).float().cpu().numpy() for i in range(0, 16, 4)])
+                with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
+                    e = np.concatenate([m(torch.tensor(vx[i:i + 2], device=device)).float().cpu().numpy() for i in range(0, 16, 2)])
             s = sdr(e, vy)
             log('validation SDR dB  ' + '  '.join(f'{n} {v:.1f}' for n, v in zip(STEMS, s)))
         if step % cfg.ckpt_every == 0 or step == cfg.steps:
