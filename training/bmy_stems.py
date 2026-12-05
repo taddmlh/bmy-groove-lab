@@ -225,6 +225,7 @@ class StemTrainConfig:
     accum: int = 2                      # ... gradients summed over this many batches: effective batch 4
     lr: float = 3e-4
     remix: float = 0.3
+    spec_w: float = 0.5                 # weight of the log-spectrogram loss (2026-12-05)
     ckpt_every: int = 500
     val_every: int = 1000
 
@@ -237,6 +238,26 @@ def stem_loss(est, ref, mix):
     err = (est - ref).abs().mean((-1, -2))                       # [B, S]
     lvl = ref.abs().mean((-1, -2)) + 0.05 * mix.abs().mean((-1, -2))[:, None]
     return (err / lvl).mean()
+
+
+def spec_loss(est, ref, mix, ffts=(2048, 512)):
+    """Log-magnitude spectrogram distance per stem. 2026-12-05: with waveform L1 alone (even per stem) the trial's
+    hats / cymbals / percussion outputs stayed at -60 dB while their targets sat at -13..-30 dB: every drum stem
+    starts as "all the drums", and silence is the cheapest way out for a quiet stem. In log magnitude a silent
+    output where a hat should be costs as much as a missing kick. eps (relative to the mix) keeps truly silent
+    stems from chasing noise."""
+    import torch
+    B, S, C, T = est.shape
+    e, r = est.mean(2).reshape(B * S, T), ref.mean(2).reshape(B * S, T)
+    m = mix.mean(1)
+    tot = 0.0
+    for n in ffts:
+        w = torch.hann_window(n, device=est.device)
+        st = lambda x: torch.stft(x, n, n // 4, window=w, return_complex=True).abs()
+        Me, Mr, Mm = st(e), st(r), st(m)
+        eps = 1e-3 * Mm.mean((-1, -2)).repeat_interleave(S)[:, None, None] + 1e-7
+        tot = tot + (torch.log(Me + eps) - torch.log(Mr + eps)).abs().mean()
+    return tot / len(ffts)
 
 
 def sdr(est, ref):
@@ -276,7 +297,7 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
             with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
                 est = m(x)
-            loss = stem_loss(est.float(), y, x)
+            loss = stem_loss(est.float(), y, x) + cfg.spec_w * spec_loss(est.float(), y, x)
             scaler.scale(loss / cfg.accum).backward()
             del est, x, y
         scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0)
