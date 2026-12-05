@@ -686,10 +686,10 @@ VCSL_POOLS = {
 }
 
 
-def fetch_vcsl(dest: str) -> Path:
+def fetch_vcsl(dest: str, pools=None) -> Path:
     """Sparse clone of just the percussion folders above (resumes; no-op when present)."""
     d = Path(dest)
-    folders = sorted({f for v in VCSL_POOLS.values() for f, _, _ in v})
+    folders = sorted({f for v in (pools or VCSL_POOLS).values() for f, _, _ in v})
     if (d / folders[0]).exists() and all((d / f).exists() for f in folders):
         return d
     if not (d / '.git').exists():
@@ -706,12 +706,14 @@ class VcslPercussion:
     (so a label's time is the attack), at most 1.5 s. Within a clip each note sticks to one instrument (e.g.
     'Tamb2', 'Cowbell1'), as a player sticks to one tambourine; round robins and velocity layers vary per hit."""
 
-    def __init__(self, root: str, fetch: bool = True):
+    retune = 3.0                          # +- semitones per drum per clip
+
+    def __init__(self, root: str, fetch: bool = True, pools=None):
         import re
         import soundfile as sf
-        root = fetch_vcsl(root) if fetch else Path(root)
+        root = fetch_vcsl(root, pools) if fetch else Path(root)
         self.pools = {}
-        for note, specs in VCSL_POOLS.items():
+        for note, specs in (pools or VCSL_POOLS).items():
             groups = {}
             for folder, inc, exc in specs:
                 for f in sorted((root / folder).rglob('*.wav')):
@@ -753,7 +755,7 @@ class VcslPercussion:
                 pick[p] = self.pools[p][rnd.choice(sorted(self.pools[p]))]
                 # 2026-12-03 (perc3): per clip, each drum gets its own tuning (+-3 semitones) and, for hand drums,
                 # sometimes a "slap" (brighter, shorter): one recorded set must not define what a conga is
-                tone[p] = (2 ** (rnd.uniform(-3, 3) / 12), p in HAND_NOTES and rnd.random() < self.p_slap, rnd.uniform(0.6, 2.0), rnd.uniform(0.04, 0.15))
+                tone[p] = (2 ** (rnd.uniform(-self.retune, self.retune) / 12), p in HAND_NOTES and rnd.random() < self.p_slap, rnd.uniform(0.6, 2.0), rnd.uniform(0.04, 0.15))
             f = rnd.choice(pick[p])
             if (f, p) not in cache:
                 y0 = self._load(f, p in self.SHAKEN)

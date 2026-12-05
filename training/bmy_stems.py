@@ -42,6 +42,48 @@ GROUP = {'kick': 'kick', 'snare': 'snare', 'tomHigh': 'toms', 'tomMid': 'toms', 
          'shaker': 'perc', 'tambourine': 'perc', 'bell': 'perc', 'handDrum': 'perc', 'wood': 'perc'}
 
 
+# 2026-12-06 (data v2, after the 3-stem trial: on Matt's Logic songs congas / cowbell / woodblock went to "other" --
+# one recorded set of each is too narrow). More CC0 VCSL instruments per percussion family, wider retuning, and per
+# clip "room / EQ / drive" on the percussion stem. Families are sampled evenly and stored with each clip.
+_I, _M = bt._I, bt._M
+STEM_VCSL_POOLS = {k: list(v) for k, v in bt.VCSL_POOLS.items()}
+for note, extra in {54: [(_I + 'Sleigh Bells', '', '')],                                    # jingles
+                    56: [(_I + 'Brake Drum', '', '')], 67: [(_I + 'Brake Drum', '', '')],    # metal
+                    81: [(_I + 'Finger Cymbals', '', '')],
+                    75: [(_I + 'Slapstick', '', '')], 76: [(_I + 'Slit Drum', '', '')],      # wood
+                    77: [(_I + 'Slit Drum', '', '')],
+                    62: [(_I + 'Cajon', '', '')], 64: [(_I + 'Cajon', '', '')]}.items():  # membranes / boxes
+    STEM_VCSL_POOLS[note] = STEM_VCSL_POOLS.get(note, []) + extra
+FAMILIES = {'shaken': ['shaker', 'guiro'], 'jingle': ['tambourine'], 'membrane': ['congas', 'bongos'],
+            'metal': ['cowbell', 'agogo', 'triangle'], 'wood': ['claves', 'woodblock']}
+_STEM_VCSL = None
+
+
+def stem_vcsl(cfg):
+    global _STEM_VCSL
+    if _STEM_VCSL is None and cfg.p_vcsl > 0:
+        _STEM_VCSL = bt.VcslPercussion(cfg.vcsl_dir, pools=STEM_VCSL_POOLS if cfg.data_v >= 2 else None)
+        _STEM_VCSL.retune = 5.0 if cfg.data_v >= 2 else 3.0
+    return _STEM_VCSL
+
+
+def colour_perc(y, rnd):
+    """Percussion-stem-only processing (stems still sum to the mix): EQ, a short room, gentle drive."""
+    if not y.any():
+        return y
+    pk = np.abs(y).max()
+    z = bt._shelf(bt._shelf(y, rnd.uniform(80, 400), rnd.uniform(-9, 6), high=False), rnd.uniform(2000, 8000), rnd.uniform(-9, 6), high=True)
+    if rnd.random() < 0.6:                                     # room: exponentially decaying noise, 0.15-0.7 s
+        n = int(rnd.uniform(0.15, 0.7) * SR)
+        ir = np.random.default_rng(rnd.randrange(1 << 30)).standard_normal(n).astype(np.float32) * np.exp(-np.arange(n) / (n / 5)).astype(np.float32)
+        ir /= np.sqrt((ir ** 2).sum()) + 1e-9
+        from scipy.signal import fftconvolve
+        z = z + rnd.uniform(0.05, 0.35) * fftconvolve(z, ir)[:len(z)].astype(np.float32)
+    if rnd.random() < 0.3:
+        d = rnd.uniform(1.5, 4.0); z = np.tanh(z / (np.abs(z).max() + 1e-9) * d) / np.tanh(d) * np.abs(z).max()
+    return (z / (np.abs(z).max() + 1e-9) * pk).astype(np.float32)
+
+
 @dataclass
 class StemConfig(bt.PrepConfig):
     clip_s: float = 10.0                # stored clip length
@@ -54,6 +96,7 @@ class StemConfig(bt.PrepConfig):
     aux_db: tuple = (-18.0, 0.0)
     p_band: float = 0.85                # a generated band on "other" (else drums only)
     backing_db: tuple = (-9.0, 9.0)
+    data_v: int = 1                     # 2: more percussion instruments, family-balanced parts, coloured perc stem
 
 
 def _same_rnd(seed):
@@ -87,8 +130,9 @@ def render_kit_stems(hits, seconds, cfg, seed, split='train'):
     return out
 
 
-def render_clip(hits, seconds, bpm, cfg, seed, split='train'):
-    """-> float32 [7, n] stems for one clip (hits: [(t, gm_pitch, vel)] within 0..seconds)."""
+def render_clip(hits, seconds, bpm, cfg, seed, split='train', meta=None):
+    """-> float32 [7, n] stems for one clip (hits: [(t, gm_pitch, vel)] within 0..seconds). meta (dict) gets the
+    percussion kinds / families and their hits."""
     rnd = random.Random(f'{seed}-clip')
     n = int(seconds * SR)
     st = render_kit_stems(hits, seconds, cfg, seed, split)
@@ -97,8 +141,18 @@ def render_clip(hits, seconds, bpm, cfg, seed, split='train'):
     if rnd.random() < cfg.p_aux:
         t0 = min((h[0] for h in hits), default=0.0)
         kicks = [h[0] for h in hits if PITCH_CLASS.get(h[1]) == 'kick']
-        a, _ = bt.render_aux(seconds + 0.1, bpm, rnd, cfg.sf2, t0, kicks=kicks, vcsl=bt.vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
+        kinds = None
+        if cfg.data_v >= 2:                                   # families evenly, 1-2 parts
+            fams = rnd.sample(sorted(FAMILIES), 1 if rnd.random() < 0.6 else 2)
+            kinds = [rnd.choice(FAMILIES[f]) for f in fams]
+        a, ah = bt.render_aux(seconds + 0.1, bpm, rnd, cfg.sf2, t0, kinds=kinds, kicks=kicks,
+                              vcsl=stem_vcsl(cfg) if cfg.data_v >= 2 else bt.vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
         a = np.pad(a, (0, max(0, n - len(a))))[:n]
+        if cfg.data_v >= 2:
+            a = colour_perc(a, rnd)
+        if meta is not None:
+            meta.update(kinds=kinds or [], families=[f for f in FAMILIES if set(FAMILIES[f]) & set(kinds or [])],
+                        perc_hits=[(t, p) for t, p, _ in ah])
         perc = a / (np.sqrt(np.mean(a ** 2)) + 1e-9) * kit_rms * 10 ** (rnd.uniform(*cfg.aux_db) / 20)
     other = np.zeros(n, np.float32)
     if rnd.random() < cfg.p_band:
@@ -123,15 +177,16 @@ def prepare_stems(split, cfg, egmd, limit_s=None):
     have = sum(np.load(p, mmap_mode='r').shape[0] for p in out.glob('shard_*.npy'))
     rows = [r for r in egmd.select(split, 1e9, seed=cfg.seed) if r['audio_filename'] not in done][:max(0, want - have)]
     log(f'stems {split}: {have} of {want} clips ready, {len(rows)} to render')
-    buf, ids, shard, t0 = [], [], len(list(out.glob('shard_*.npy'))), time.time()
+    buf, ids, metas, shard, t0 = [], [], [], len(list(out.glob('shard_*.npy'))), time.time()
     n = int(cfg.clip_s * SR)
 
     def flush():
-        nonlocal buf, ids, shard
+        nonlocal buf, ids, metas, shard
         if buf:
+            json.dump(dict(ids=ids, meta=metas), open(out / f'shard_{shard:05d}.json', 'w'))
             np.save(out / f'shard_{shard:05d}.npy', np.stack(buf))
             done.update(ids); json.dump(sorted(done), open(dp, 'w'))
-            shard += 1; buf, ids = [], []
+            shard += 1; buf, ids, metas = [], [], []
 
     for k, r in enumerate(rows):
         if limit_s and time.time() - t0 > limit_s:
@@ -146,8 +201,10 @@ def prepare_stems(split, cfg, egmd, limit_s=None):
             if len(hs) < 8:
                 done.add(key); continue
             bpm = float(r['bpm']) if r.get('bpm') else 100.0
-            S = render_clip(hs, cfg.clip_s, bpm, cfg, f'{cfg.seed}-{key}', split)
-            buf.append(np.clip(S[:, :n] * 32767, -32767, 32767).astype(np.int16)); ids.append(key)
+            md = {}
+            S = render_clip(hs, cfg.clip_s, bpm, cfg, f'{cfg.seed}-{key}', split, meta=md)
+            md['hits'] = [(t, p) for t, p, _ in hs]
+            buf.append(np.clip(S[:, :n] * 32767, -32767, 32767).astype(np.int16)); ids.append(key); metas.append(md)
         except Exception as e:
             log('skipped', key, type(e).__name__, str(e)[:100]); done.add(key); continue
         if len(buf) >= 50:
