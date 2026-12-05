@@ -234,7 +234,8 @@ class StemTrainConfig:
     accum: int = 2                      # ... gradients summed over this many batches: effective batch 4
     lr: float = 3e-4
     remix: float = 0.3
-    spec_w: float = 0.5                 # weight of the log-spectrogram loss (2026-12-05)
+    spec_w: float = 0.0                 # log-spectrogram loss weight. Off: the review advises a waveform-only
+                                        # baseline first (|STFT| also has no useful gradient at an all-zero output)
     restart: bool = False               # ignore an existing checkpoint (keeps it as stems_ckpt_old.pt)
     cons_w: float = 0.1                 # weight of "stems add up to the mix" (2026-12-05 review)
     ckpt_every: int = 500
@@ -247,19 +248,30 @@ def _present(ref, mix):
     return ref.abs().amax((-1, -2)) > 1e-4 * mix.abs().amax((-1, -2))[:, None]
 
 
-def stem_loss(est, ref, mix, absent_w=0.3):
-    """Waveform L1 per stem, relative to that stem's own level when it plays; when it doesn't, relative to 30 % of
-    the mix's level and weighted down.
-    History (2026-12-05): plain L1 over all stems left the quiet stems silent; then "relative to the stem's level
-    + 5 % of the mix" punished ANY output from an absent stem so hard that every stem that is often absent (kick
-    24 % of clips, toms 30 %, hats 45 %, cymbals 64 %, perc 49 %) collapsed to silence; only the snare (absent in
-    2 %) and the band survived."""
-    err = (est - ref).abs().mean((-1, -2))                       # [B, S]
-    on = _present(ref, mix)
-    mlvl = mix.abs().mean((-1, -2))[:, None]
-    lvl = torch_where(on, ref.abs().mean((-1, -2)) + 1e-4, 0.3 * mlvl + 1e-4)
-    w = on.float() + absent_w * (~on).float()
-    return (w * err / lvl).sum() / w.sum()
+def stem_loss(est, ref, mix, tau=0.02, delta=0.01, absent_w=0.3):
+    """Per-source waveform loss with present and absent cases averaged SEPARATELY, then averaged over sources
+    (2026-12-05 independent review, after FUSS):
+      present: MAE(est, ref) / max(MAE(ref), tau * MAE(mix))   -- bounded: a tiny target can't blow up the loss
+      absent:  max(0, MAE(est) / MAE(mix) - delta)               -- no reward for going quieter than delta
+    so a stem that is often absent still gets a full-weight "learn me when I play" signal.
+    History: plain L1 left quiet stems silent; "/ (own level + 5 % mix)" made any output from an absent stem so
+    expensive that every often-absent stem collapsed to silence (v2)."""
+    import torch
+    on = _present(ref, mix)                                   # [B, S]
+    mlvl = mix.abs().mean((-1, -2))[:, None] + 1e-6           # [B, 1]
+    err = (est - ref).abs().mean((-1, -2))
+    act = err / torch.maximum(ref.abs().mean((-1, -2)), tau * mlvl)
+    ina = torch.clamp(est.abs().mean((-1, -2)) / mlvl - delta, min=0)
+    per = []
+    for k in range(est.shape[1]):
+        o = on[:, k]
+        t = 0.0
+        if bool(o.any()):
+            t = t + act[o, k].mean()
+        if bool((~o).any()):
+            t = t + absent_w * ina[~o, k].mean()
+        per.append(t)
+    return sum(per) / len(per)
 
 
 def torch_where(c, a, b):
@@ -321,12 +333,15 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             log('time limit reached; run again to continue'); break
         m.train()
         opt.zero_grad(set_to_none=True)
+        if step % 100 == 0:
+            pres_n, pres_on = 0, np.zeros(len(STEMS))
         for _ in range(cfg.accum):
             x, y = data.batch(cfg.batch)
             x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
             with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
                 est = m(x)
             ef = est.float()
+            pres_on += _present(y, x).float().sum(0).cpu().numpy(); pres_n += y.shape[0]
             cons = (ef.sum(1) - x).abs().mean() / (x.abs().mean() + 1e-6)     # the stems must add up to the mix
             loss = stem_loss(ef, y, x) + cfg.spec_w * spec_loss(ef, y, x) + cfg.cons_w * cons
             scaler.scale(loss / cfg.accum).backward()
@@ -350,6 +365,7 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
                        for k in range(len(STEMS))] if 'est' in dir() else []
             log(f'step {step}/{cfg.steps}  loss {run:.4f}  {(time.time() - t0) / 60:.1f} min   out-vs-target dB ' +
                 ' '.join(f'{n[:4]} {r:+.0f}' for n, r in zip(STEMS, rel)) +
+                '   playing % ' + ' '.join(f'{n[:4]} {100 * v / max(1, pres_n):.0f}' for n, v in zip(STEMS, pres_on)) +
                 f'   mix-err {float(cons):.2f}  grad {gn:.2f} (scale {scaler.get_scale():.0f})  head grads ' +
                 ' '.join(f'{n[:4]} {g:.1e}' for n, g in zip(STEMS, gh)))
         if step % cfg.val_every == 0 or step == cfg.steps:
@@ -365,12 +381,17 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     log(f'saved {W / "bmy_stems.pt"}')
 
 
-def overfit_test(work, device='cuda', n=4, steps=200):
+def overfit_test(work, device='cuda', n=4, steps=200, start=None):
     """2026-12-05 review: can every output head learn at all? A few fixed examples where every stem plays,
     no augmentation, plain per-stem L1. Prints each stem's output-vs-target level and SDR at the end; any stem
     still near silence means something structural (not the data mix) is wrong."""
     import torch
     m = build_model().to(device).train()
+    if start:                                            # e.g. the collapsed v2 checkpoint: can silent heads recover?
+        if not Path(start).exists():
+            log(f'overfit test: {start} not found; skipped'); return
+        m.load_state_dict(torch.load(start, map_location=device, weights_only=False)['model'])
+        log(f'overfit test starting from {Path(start).name} (fresh optimiser)')
     d = StemData(Path(work) / 'stems' / 'train', float(m.segment), 0.0, seed=5)
     xs, ys = [], []
     for i, j in d.index:                                 # clips where all seven stems play
