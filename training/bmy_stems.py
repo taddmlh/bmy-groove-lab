@@ -212,11 +212,15 @@ def build_model():
             per_old, per_new = w_old.shape[1] // len(base.sources), w_new.shape[1] // len(STEMS)
             assert per_old == per_new, (name, w_old.shape, w_new.shape)
             W, B = dict(m.named_parameters())[name + '.weight'], dict(m.named_parameters())[name + '.bias']
+            sl = lambda t, i: t[:, i * per_old:(i + 1) * per_old] if t.dim() > 1 else t[i * per_old:(i + 1) * per_old]
+            band = [base.sources.index(n) for n in ('bass', 'vocals', 'other')]
             for j, s in enumerate(STEMS):
-                i = src[s]
-                k = 1.0 if s == 'other' else 1.0 / 6     # the six drum stems start as drums / 6 each, so together
-                W[:, j * per_new:(j + 1) * per_new] = k * w_old[:, i * per_old:(i + 1) * per_old]   # they still make
-                B[j * per_new:(j + 1) * per_new] = k * sd[name + '.bias'][i * per_old:(i + 1) * per_old]  # the drums
+                if s == 'other':                          # the band = pretrained bass + vocals + other (2026-12-05 review)
+                    w = sum(sl(w_old, i) for i in band); b = sum(sl(sd[name + '.bias'], i) for i in band)
+                else:                                     # six drum stems start as drums / 6 each: together, the drums
+                    w = sl(w_old, src[s]) / 6; b = sl(sd[name + '.bias'], src[s]) / 6
+                W[:, j * per_new:(j + 1) * per_new] = w
+                B[j * per_new:(j + 1) * per_new] = b
     # 2026-12-05: starting every drum stem as ALL the drums made hats / cymbals / perc crush to silence and stay there
     # for 8000 steps even under a spectral loss (validation SDR exactly 0.0).
     return m
@@ -232,13 +236,15 @@ class StemTrainConfig:
     remix: float = 0.3
     spec_w: float = 0.5                 # weight of the log-spectrogram loss (2026-12-05)
     restart: bool = False               # ignore an existing checkpoint (keeps it as stems_ckpt_old.pt)
+    cons_w: float = 0.1                 # weight of "stems add up to the mix" (2026-12-05 review)
     ckpt_every: int = 500
     val_every: int = 1000
 
 
 def _present(ref, mix):
-    """[B, S] bool: the stem actually plays in this example (energy above 1/1000 of the mix's)."""
-    return ref.pow(2).mean((-1, -2)) > 1e-3 * mix.pow(2).mean((-1, -2))[:, None]
+    """[B, S] bool: the stem plays at all in this crop (peak above -80 dB of the mix's peak). 2026-12-05 review:
+    an energy threshold at -30 dB re the mix called genuinely quiet hats / cymbals / percussion "absent"."""
+    return ref.abs().amax((-1, -2)) > 1e-4 * mix.abs().amax((-1, -2))[:, None]
 
 
 def stem_loss(est, ref, mix, absent_w=0.3):
@@ -320,9 +326,21 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
             with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
                 est = m(x)
-            loss = stem_loss(est.float(), y, x) + cfg.spec_w * spec_loss(est.float(), y, x)
+            ef = est.float()
+            cons = (ef.sum(1) - x).abs().mean() / (x.abs().mean() + 1e-6)     # the stems must add up to the mix
+            loss = stem_loss(ef, y, x) + cfg.spec_w * spec_loss(ef, y, x) + cfg.cons_w * cons
             scaler.scale(loss / cfg.accum).backward()
-        scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0)
+        scaler.unscale_(opt)
+        if step % 100 == 99:                           # gradient reaching each stem's output layer (after unscaling)
+            gh = []
+            for k in range(len(STEMS)):
+                g2 = 0.0
+                for name in ('decoder.3.conv_tr.weight', 'tdecoder.3.conv_tr.weight'):
+                    g = dict(m.named_parameters())[name].grad
+                    per = g.shape[1] // len(STEMS)
+                    g2 += float(g[:, k * per:(k + 1) * per].float().pow(2).sum())
+                gh.append(math.sqrt(g2))
+        gn = float(torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0))
         scaler.step(opt); scaler.update()
         step += 1; run = 0.98 * run + 0.02 * loss.item() if step > 1 else loss.item()
         if step % 100 == 0:
@@ -331,7 +349,9 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
                                        (float(y[:, k].pow(2).mean().sqrt()) + 1e-9)) if float(y[:, k].abs().max()) > 1e-4 else float('nan')
                        for k in range(len(STEMS))] if 'est' in dir() else []
             log(f'step {step}/{cfg.steps}  loss {run:.4f}  {(time.time() - t0) / 60:.1f} min   out-vs-target dB ' +
-                ' '.join(f'{n[:4]} {r:+.0f}' for n, r in zip(STEMS, rel)))
+                ' '.join(f'{n[:4]} {r:+.0f}' for n, r in zip(STEMS, rel)) +
+                f'   mix-err {float(cons):.2f}  grad {gn:.2f} (scale {scaler.get_scale():.0f})  head grads ' +
+                ' '.join(f'{n[:4]} {g:.1e}' for n, g in zip(STEMS, gh)))
         if step % cfg.val_every == 0 or step == cfg.steps:
             m.eval()
             with torch.no_grad():
@@ -343,6 +363,47 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), step=step), ck)
     torch.save(dict(sources=STEMS, state=m.state_dict()), W / 'bmy_stems.pt')
     log(f'saved {W / "bmy_stems.pt"}')
+
+
+def overfit_test(work, device='cuda', n=4, steps=200):
+    """2026-12-05 review: can every output head learn at all? A few fixed examples where every stem plays,
+    no augmentation, plain per-stem L1. Prints each stem's output-vs-target level and SDR at the end; any stem
+    still near silence means something structural (not the data mix) is wrong."""
+    import torch
+    m = build_model().to(device).train()
+    d = StemData(Path(work) / 'stems' / 'train', float(m.segment), 0.0, seed=5)
+    xs, ys = [], []
+    for i, j in d.index:                                 # clips where all seven stems play
+        S = np.asarray(d.shards[i][j], np.float32)
+        if (np.abs(S).max(1) > 1e-3).all():
+            mono = S[:, :d.L]
+            st = np.stack([np.stack([v, v]) for v in mono]); mx = st.sum(0); sc = mx.std() + 1e-5
+            xs.append(mx / sc); ys.append(st / sc)
+            if len(xs) == n:
+                break
+    if len(xs) < 2:
+        log(f'overfit test: only {len(xs)} clips with all seven stems; skipped'); return
+    x, y = torch.tensor(np.stack(xs), device=device), torch.tensor(np.stack(ys), device=device)
+    opt = torch.optim.Adam(m.parameters(), lr=3e-4)
+    for it in range(steps):
+        tot = 0.0
+        for k in range(len(xs)):                       # one at a time, full precision: no fp16 doubts
+            e = m(x[k:k + 1])
+            l = ((e - y[k:k + 1]).abs().mean((-1, -2)) / (y[k:k + 1].abs().mean((-1, -2)) + 1e-4)).mean()
+            (l / len(xs)).backward(); tot += float(l)
+        torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0); opt.step(); opt.zero_grad(set_to_none=True)
+        if it % 50 == 0 or it == steps - 1:
+            with torch.no_grad():
+                e = torch.cat([m(x[k:k + 1]) for k in range(len(xs))])
+            rel = [20 * math.log10(float(e[:, s].pow(2).mean().sqrt()) / float(y[:, s].pow(2).mean().sqrt()) + 1e-9) for s in range(7)]
+            sd_ = sdr(e.cpu().numpy(), y.cpu().numpy())
+            log(f'overfit {it:3d}  loss {tot:.3f}  out-vs-target dB ' + ' '.join(f'{nm[:4]} {r:+.0f}' for nm, r in zip(STEMS, rel)) +
+                '   SDR ' + ' '.join(f'{nm[:4]} {v:.1f}' for nm, v in zip(STEMS, sd_)))
+    bad = [nm for nm, v in zip(STEMS, sd_) if not v > 3]
+    log('overfit test: every stem learns' if not bad else f'overfit test: NOT learning: {bad}  <- tell Claude')
+    del m, opt
+    if device == 'cuda':
+        torch.cuda.empty_cache()
 
 
 _SPLIT = None
