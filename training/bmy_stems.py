@@ -214,8 +214,11 @@ def build_model():
             W, B = dict(m.named_parameters())[name + '.weight'], dict(m.named_parameters())[name + '.bias']
             for j, s in enumerate(STEMS):
                 i = src[s]
-                W[:, j * per_new:(j + 1) * per_new] = w_old[:, i * per_old:(i + 1) * per_old]
-                B[j * per_new:(j + 1) * per_new] = sd[name + '.bias'][i * per_old:(i + 1) * per_old]
+                k = 1.0 if s == 'other' else 1.0 / 6     # the six drum stems start as drums / 6 each, so together
+                W[:, j * per_new:(j + 1) * per_new] = k * w_old[:, i * per_old:(i + 1) * per_old]   # they still make
+                B[j * per_new:(j + 1) * per_new] = k * sd[name + '.bias'][i * per_old:(i + 1) * per_old]  # the drums
+    # 2026-12-05: starting every drum stem as ALL the drums made hats / cymbals / perc crush to silence and stay there
+    # for 8000 steps even under a spectral loss (validation SDR exactly 0.0).
     return m
 
 
@@ -228,6 +231,7 @@ class StemTrainConfig:
     lr: float = 3e-4
     remix: float = 0.3
     spec_w: float = 0.5                 # weight of the log-spectrogram loss (2026-12-05)
+    restart: bool = False               # ignore an existing checkpoint (keeps it as stems_ckpt_old.pt)
     ckpt_every: int = 500
     val_every: int = 1000
 
@@ -283,6 +287,8 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     opt = torch.optim.Adam(m.parameters(), lr=cfg.lr)
     scaler = torch.amp.GradScaler('cuda', enabled=device == 'cuda')
     ck, step = W / 'stems_ckpt.pt', 0
+    if cfg.restart and ck.exists():
+        ck.rename(W / 'stems_ckpt_old.pt'); log('restarting from the pretrained start; old checkpoint kept')
     if ck.exists():
         c = torch.load(ck, map_location=device, weights_only=False)
         m.load_state_dict(c['model']); opt.load_state_dict(c['opt']); step = c['step']
@@ -301,12 +307,16 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
                 est = m(x)
             loss = stem_loss(est.float(), y, x) + cfg.spec_w * spec_loss(est.float(), y, x)
             scaler.scale(loss / cfg.accum).backward()
-            del est, x, y
         scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0)
         scaler.step(opt); scaler.update()
         step += 1; run = 0.98 * run + 0.02 * loss.item() if step > 1 else loss.item()
         if step % 100 == 0:
-            log(f'step {step}/{cfg.steps}  loss {run:.4f}  {(time.time() - t0) / 60:.1f} min')
+            with torch.no_grad():                   # output level vs target level per stem on this batch (dB)
+                rel = [20 * math.log10((float(est[:, k].float().pow(2).mean().sqrt()) + 1e-9) /
+                                       (float(y[:, k].pow(2).mean().sqrt()) + 1e-9)) if float(y[:, k].abs().max()) > 1e-4 else float('nan')
+                       for k in range(len(STEMS))] if 'est' in dir() else []
+            log(f'step {step}/{cfg.steps}  loss {run:.4f}  {(time.time() - t0) / 60:.1f} min   out-vs-target dB ' +
+                ' '.join(f'{n[:4]} {r:+.0f}' for n, r in zip(STEMS, rel)))
         if step % cfg.val_every == 0 or step == cfg.steps:
             m.eval()
             with torch.no_grad():
