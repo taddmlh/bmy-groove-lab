@@ -33,6 +33,10 @@ import bmy_transcriber as bt
 from bmy_transcriber import SR, PITCH_CLASS, log
 
 STEMS = ['kick', 'snare', 'toms', 'hihat', 'cymbals', 'perc', 'other']
+# Output layouts: which stored stems make each output. '3' (2026-12-05, Matt): the auxiliary-percussion proof of
+# concept -- can the network learn percussion as its own source, apart from the 7-way kit split?
+LAYOUTS = {'7': {n: [k] for k, n in enumerate(STEMS)},
+           '3': {'drums': [0, 1, 2, 3, 4], 'perc': [5], 'other': [6]}}
 GROUP = {'kick': 'kick', 'snare': 'snare', 'tomHigh': 'toms', 'tomMid': 'toms', 'tomFloor': 'toms',
          'hhClosed': 'hihat', 'hhOpen': 'hihat', 'crash': 'cymbals', 'ride': 'cymbals',
          'shaker': 'perc', 'tambourine': 'perc', 'bell': 'perc', 'handDrum': 'perc', 'wood': 'perc'}
@@ -156,10 +160,14 @@ def prepare_stems(split, cfg, egmd, limit_s=None):
 class StemData:
     """Random training examples from the shards: stereo mix [2, L] and stems [7, 2, L]."""
 
-    def __init__(self, folder, seg_s, remix=0.3, seed=0):
+    def __init__(self, folder, seg_s, remix=0.3, seed=0, layout='7', perc_boost=0.0, perc_gain_db=0.0):
         self.shards = [np.load(p, mmap_mode='r') for p in sorted(Path(folder).glob('shard_*.npy'))]
         self.index = [(i, j) for i, s in enumerate(self.shards) for j in range(s.shape[0])]
         self.L, self.remix, self.rng = int(seg_s * SR), remix, np.random.default_rng(seed)
+        self.groups = list(LAYOUTS[layout].values())
+        self.perc_boost, self.perc_gain = perc_boost, 10 ** (perc_gain_db / 20)
+        # clips whose percussion stem plays: drawn perc_boost of the time (percussion-focused curriculum)
+        self.with_perc = [(i, j) for i, j in self.index if perc_boost and int(np.abs(self.shards[i][j, 5]).max()) > 30]
 
     def __len__(self):
         return len(self.index)
@@ -171,7 +179,8 @@ class StemData:
         return np.pad(x, (0, self.L - len(x)))
 
     def example(self):
-        i, j = self.index[self.rng.integers(len(self.index))]
+        pool = self.with_perc if self.with_perc and self.rng.random() < self.perc_boost else self.index
+        i, j = pool[self.rng.integers(len(pool))]
         mono = []
         for k in range(len(STEMS)):
             if self.rng.random() < self.remix:
@@ -181,44 +190,47 @@ class StemData:
                 mono.append(self._crop(i, j, k))
         st = np.zeros((len(STEMS), 2, self.L), np.float32)
         for k, m in enumerate(mono):
-            g = 10 ** (self.rng.uniform(-4, 4) / 20)
+            g = 10 ** (self.rng.uniform(-4, 4) / 20) * (self.perc_gain if k == 5 else 1.0)
             p = self.rng.uniform(0.2, 0.8) * math.pi / 2 if STEMS[k] not in ('kick', 'snare') else math.pi / 4
             st[k, 0], st[k, 1] = m * g * math.cos(p), m * g * math.sin(p)
         mix = st.sum(0)
         s = mix.std() + 1e-5
-        return mix / s, st / s
+        out = np.stack([st[g].sum(0) for g in self.groups])
+        return mix / s, out / s
 
     def batch(self, b):
         xs, ys = zip(*(self.example() for _ in range(b)))
         return np.stack(xs), np.stack(ys)
 
 
-def build_model():
-    """htdemucs with 7 sources; last layers start as copies of the pretrained drums / other outputs."""
+def build_model(sources=None):
+    """htdemucs with our sources; last layers start from the pretrained outputs: kit parts = drums / 6, a whole
+    'drums' = drums, other = bass + vocals + other, and in the 3-stem layout perc = (drums + old other) / 2 --
+    plain Demucs puts much auxiliary percussion under "other" (Matt, 2026-12-05)."""
+    sources = list(sources or STEMS)
     import torch
     from demucs.pretrained import get_model
     from demucs.htdemucs import HTDemucs
     base = get_model('htdemucs').models[0]
     args, kw = base._init_args_kwargs
-    kw = dict(kw); kw['sources'] = STEMS
+    kw = dict(kw); kw['sources'] = sources
     m = HTDemucs(*args, **kw)
     sd, own = base.state_dict(), m.state_dict()
     m.load_state_dict({k: v for k, v in sd.items() if k in own and own[k].shape == v.shape}, strict=False)
-    src = {s: base.sources.index('drums') for s in STEMS[:6]}
-    src['other'] = base.sources.index('other')
     with torch.no_grad():
         for name in ('decoder.3.conv_tr', 'tdecoder.3.conv_tr'):
             w_old, w_new = sd[name + '.weight'], own[name + '.weight']
-            per_old, per_new = w_old.shape[1] // len(base.sources), w_new.shape[1] // len(STEMS)
+            per_old, per_new = w_old.shape[1] // len(base.sources), w_new.shape[1] // len(sources)
             assert per_old == per_new, (name, w_old.shape, w_new.shape)
             W, B = dict(m.named_parameters())[name + '.weight'], dict(m.named_parameters())[name + '.bias']
             sl = lambda t, i: t[:, i * per_old:(i + 1) * per_old] if t.dim() > 1 else t[i * per_old:(i + 1) * per_old]
-            band = [base.sources.index(n) for n in ('bass', 'vocals', 'other')]
-            for j, s in enumerate(STEMS):
-                if s == 'other':                          # the band = pretrained bass + vocals + other (2026-12-05 review)
-                    w = sum(sl(w_old, i) for i in band); b = sum(sl(sd[name + '.bias'], i) for i in band)
-                else:                                     # six drum stems start as drums / 6 each: together, the drums
-                    w = sl(w_old, src[s]) / 6; b = sl(sd[name + '.bias'], src[s]) / 6
+            I = {n: base.sources.index(n) for n in base.sources}
+            mixw = {'other': {'bass': 1, 'vocals': 1, 'other': 1},          # the band (2026-12-05 review)
+                    'drums': {'drums': 1},
+                    'perc': {'drums': 0.5, 'other': 0.5} if len(sources) == 3 else {'drums': 1 / 6}}
+            for j, s in enumerate(sources):
+                ws = mixw.get(s, {'drums': 1 / 6})                         # kit parts: drums / 6 each
+                w = sum(c * sl(w_old, I[n]) for n, c in ws.items()); b = sum(c * sl(sd[name + '.bias'], I[n]) for n, c in ws.items())
                 W[:, j * per_new:(j + 1) * per_new] = w
                 B[j * per_new:(j + 1) * per_new] = b
     # 2026-12-05: starting every drum stem as ALL the drums made hats / cymbals / perc crush to silence and stay there
@@ -238,6 +250,9 @@ class StemTrainConfig:
                                         # baseline first (|STFT| also has no useful gradient at an all-zero output)
     restart: bool = False               # ignore an existing checkpoint (keeps it as stems_ckpt_old.pt)
     cons_w: float = 0.1                 # weight of "stems add up to the mix" (2026-12-05 review)
+    layout: str = '7'                   # '7' stems, or '3' = drums / perc / other (percussion proof of concept)
+    perc_boost: float = 0.0             # share of examples drawn from clips with percussion
+    perc_gain_db: float = 0.0           # percussion level boost (curriculum)
     ckpt_every: int = 500
     val_every: int = 1000
 
@@ -312,16 +327,18 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     W = Path(cfg.work)
     if device == 'cuda':
         torch.cuda.empty_cache()
-    m = build_model().to(device)
+    names = list(LAYOUTS[cfg.layout])
+    m = build_model(names).to(device)
     seg = float(m.segment)
-    data = StemData(W / 'stems' / 'train', seg, cfg.remix)
-    val = StemData(W / 'stems' / 'validation', seg, 0.0, seed=123)
+    data = StemData(W / 'stems' / 'train', seg, cfg.remix, layout=cfg.layout, perc_boost=cfg.perc_boost, perc_gain_db=cfg.perc_gain_db)
+    val = StemData(W / 'stems' / 'validation', seg, 0.0, seed=123, layout=cfg.layout)
+    tag = '' if cfg.layout == '7' else '_' + cfg.layout
     vx, vy = val.batch(16)
     opt = torch.optim.Adam(m.parameters(), lr=cfg.lr)
     scaler = torch.amp.GradScaler('cuda', enabled=device == 'cuda')
-    ck, step = W / 'stems_ckpt.pt', 0
+    ck, step = W / f'stems_ckpt{tag}.pt', 0
     if cfg.restart and ck.exists():
-        ck.rename(W / 'stems_ckpt_old.pt'); log('restarting from the pretrained start; old checkpoint kept')
+        ck.rename(W / f'stems_ckpt{tag}_old.pt'); log('restarting from the pretrained start; old checkpoint kept')
     if ck.exists():
         c = torch.load(ck, map_location=device, weights_only=False)
         m.load_state_dict(c['model']); opt.load_state_dict(c['opt']); step = c['step']
@@ -334,7 +351,7 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
         m.train()
         opt.zero_grad(set_to_none=True)
         if step % 100 == 0:
-            pres_n, pres_on = 0, np.zeros(len(STEMS))
+            pres_n, pres_on = 0, np.zeros(len(names))
         for _ in range(cfg.accum):
             x, y = data.batch(cfg.batch)
             x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
@@ -348,11 +365,11 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
         scaler.unscale_(opt)
         if step % 100 == 99:                           # gradient reaching each stem's output layer (after unscaling)
             gh = []
-            for k in range(len(STEMS)):
+            for k in range(len(names)):
                 g2 = 0.0
                 for name in ('decoder.3.conv_tr.weight', 'tdecoder.3.conv_tr.weight'):
                     g = dict(m.named_parameters())[name].grad
-                    per = g.shape[1] // len(STEMS)
+                    per = g.shape[1] // len(names)
                     g2 += float(g[:, k * per:(k + 1) * per].float().pow(2).sum())
                 gh.append(math.sqrt(g2))
         gn = float(torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0))
@@ -362,31 +379,32 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             with torch.no_grad():                   # output level vs target level per stem on this batch (dB)
                 rel = [20 * math.log10((float(est[:, k].float().pow(2).mean().sqrt()) + 1e-9) /
                                        (float(y[:, k].pow(2).mean().sqrt()) + 1e-9)) if float(y[:, k].abs().max()) > 1e-4 else float('nan')
-                       for k in range(len(STEMS))] if 'est' in dir() else []
+                       for k in range(len(names))] if 'est' in dir() else []
             log(f'step {step}/{cfg.steps}  loss {run:.4f}  {(time.time() - t0) / 60:.1f} min   out-vs-target dB ' +
-                ' '.join(f'{n[:4]} {r:+.0f}' for n, r in zip(STEMS, rel)) +
-                '   playing % ' + ' '.join(f'{n[:4]} {100 * v / max(1, pres_n):.0f}' for n, v in zip(STEMS, pres_on)) +
+                ' '.join(f'{n[:4]} {r:+.0f}' for n, r in zip(names, rel)) +
+                '   playing % ' + ' '.join(f'{n[:4]} {100 * v / max(1, pres_n):.0f}' for n, v in zip(names, pres_on)) +
                 f'   mix-err {float(cons):.2f}  grad {gn:.2f} (scale {scaler.get_scale():.0f})  head grads ' +
-                ' '.join(f'{n[:4]} {g:.1e}' for n, g in zip(STEMS, gh)))
+                ' '.join(f'{n[:4]} {g:.1e}' for n, g in zip(names, gh)))
         if step % cfg.val_every == 0 or step == cfg.steps:
             m.eval()
             with torch.no_grad():
                 with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
                     e = np.concatenate([m(torch.tensor(vx[i:i + 2], device=device)).float().cpu().numpy() for i in range(0, 16, 2)])
             s = sdr(e, vy)
-            log('validation SDR dB  ' + '  '.join(f'{n} {v:.1f}' for n, v in zip(STEMS, s)))
+            log('validation SDR dB  ' + '  '.join(f'{n} {v:.1f}' for n, v in zip(names, s)))
         if step % cfg.ckpt_every == 0 or step == cfg.steps:
             torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), step=step), ck)
-    torch.save(dict(sources=STEMS, state=m.state_dict()), W / 'bmy_stems.pt')
-    log(f'saved {W / "bmy_stems.pt"}')
+    torch.save(dict(sources=names, state=m.state_dict()), W / f'bmy_stems{tag}.pt')
+    log(f'saved {W / f"bmy_stems{tag}.pt"}')
 
 
-def overfit_test(work, device='cuda', n=4, steps=200, start=None):
+def overfit_test(work, device='cuda', n=4, steps=200, start=None, layout='7'):
     """2026-12-05 review: can every output head learn at all? A few fixed examples where every stem plays,
     no augmentation, plain per-stem L1. Prints each stem's output-vs-target level and SDR at the end; any stem
     still near silence means something structural (not the data mix) is wrong."""
     import torch
-    m = build_model().to(device).train()
+    names = list(LAYOUTS[layout]); groups = list(LAYOUTS[layout].values())
+    m = build_model(names).to(device).train()
     if start:                                            # e.g. the collapsed v2 checkpoint: can silent heads recover?
         if not Path(start).exists():
             log(f'overfit test: {start} not found; skipped'); return
@@ -399,6 +417,7 @@ def overfit_test(work, device='cuda', n=4, steps=200, start=None):
         if (np.abs(S).max(1) > 1e-3).all():
             mono = S[:, :d.L]
             st = np.stack([np.stack([v, v]) for v in mono]); mx = st.sum(0); sc = mx.std() + 1e-5
+            st = np.stack([st[g].sum(0) for g in groups])
             xs.append(mx / sc); ys.append(st / sc)
             if len(xs) == n:
                 break
@@ -416,11 +435,11 @@ def overfit_test(work, device='cuda', n=4, steps=200, start=None):
         if it % 50 == 0 or it == steps - 1:
             with torch.no_grad():
                 e = torch.cat([m(x[k:k + 1]) for k in range(len(xs))])
-            rel = [20 * math.log10(float(e[:, s].pow(2).mean().sqrt()) / float(y[:, s].pow(2).mean().sqrt()) + 1e-9) for s in range(7)]
+            rel = [20 * math.log10(float(e[:, s].pow(2).mean().sqrt()) / float(y[:, s].pow(2).mean().sqrt()) + 1e-9) for s in range(len(names))]
             sd_ = sdr(e.cpu().numpy(), y.cpu().numpy())
-            log(f'overfit {it:3d}  loss {tot:.3f}  out-vs-target dB ' + ' '.join(f'{nm[:4]} {r:+.0f}' for nm, r in zip(STEMS, rel)) +
-                '   SDR ' + ' '.join(f'{nm[:4]} {v:.1f}' for nm, v in zip(STEMS, sd_)))
-    bad = [nm for nm, v in zip(STEMS, sd_) if not v > 3]
+            log(f'overfit {it:3d}  loss {tot:.3f}  out-vs-target dB ' + ' '.join(f'{nm[:4]} {r:+.0f}' for nm, r in zip(names, rel)) +
+                '   SDR ' + ' '.join(f'{nm[:4]} {v:.1f}' for nm, v in zip(names, sd_)))
+    bad = [nm for nm, v in zip(names, sd_) if not v > 3]
     log('overfit test: every stem learns' if not bad else f'overfit test: NOT learning: {bad}  <- tell Claude')
     del m, opt
     if device == 'cuda':
@@ -436,11 +455,12 @@ def split_song(y, model_path, device='cpu'):
     import torch
     from demucs.apply import apply_model
     if _SPLIT is None:
-        m = build_model()
-        m.load_state_dict(torch.load(model_path, map_location='cpu', weights_only=False)['state'])
+        c = torch.load(model_path, map_location='cpu', weights_only=False)
+        m = build_model(c.get('sources', STEMS))
+        m.load_state_dict(c['state'])
         _SPLIT = m.to(device).eval()
     x = torch.tensor(np.stack([y, y]), dtype=torch.float32)[None].to(device)
     ref = x.mean(1); mean, std = ref.mean(), ref.std() + 1e-8
     with torch.no_grad():
         out = apply_model(_SPLIT, (x - mean) / std, device=device, split=True, overlap=0.25, progress=False)[0]
-    return {s: (out[i] * std).mean(0).cpu().numpy().astype(np.float32) for i, s in enumerate(STEMS)}
+    return {s: (out[i] * std).mean(0).cpu().numpy().astype(np.float32) for i, s in enumerate(_SPLIT.sources)}
