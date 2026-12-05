@@ -10,7 +10,9 @@ How:
   same mic mix, same levels) from E-GMD performances: free SFZ kits, DrumGizmo multi-mic kits, GeneralUser GS;
   percussion parts (VCSL / GeneralUser) on their own stem; a generated band (FluidSynth) as "other". One linear
   EQ shared by all stems, so the stems still add up to the mix. Stored mono int16 in .npy shards (memory-mapped).
-- Model: Demucs htdemucs (MIT code and weights), rebuilt with 7 sources. Every weight loads from the pretrained
+- Model: Demucs htdemucs, rebuilt with 7 sources. LICENCE: Demucs code is MIT, but the maintainer says the
+  pretrained weights are for scientific purposes only (facebookresearch/demucs#327). Fine-tuning from them is a
+  research prototype; a splitter shipped in BMY must train from random init (claude/BMY_DrumSplitter_DecisionLog.md). Every weight loads from the pretrained
   model except the last layer of each branch, which starts as a copy of the pretrained "drums" output for each drum
   stem (and "other" for other), so training starts from "every stem = all the drums" and learns to split.
 - Training: random ~7.8 s crops, stems panned and re-levelled at random, 30 % of mixes remixed from other clips
