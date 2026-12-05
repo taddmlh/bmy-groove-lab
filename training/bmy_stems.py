@@ -236,32 +236,47 @@ class StemTrainConfig:
     val_every: int = 1000
 
 
-def stem_loss(est, ref, mix):
-    """L1 per stem, relative to that stem's own level (+ 5 % of the mix's, so a silent stem must stay quiet).
-    2026-12-05: plain L1 over all stems (Demucs' loss) let the trial ignore the quiet stems: hats, cymbals and
-    percussion came out ~50 dB down (silent) on the Logic exam while kick and snare were fine, because a stem
-    20 dB under the kick barely moves a waveform L1."""
+def _present(ref, mix):
+    """[B, S] bool: the stem actually plays in this example (energy above 1/1000 of the mix's)."""
+    return ref.pow(2).mean((-1, -2)) > 1e-3 * mix.pow(2).mean((-1, -2))[:, None]
+
+
+def stem_loss(est, ref, mix, absent_w=0.3):
+    """Waveform L1 per stem, relative to that stem's own level when it plays; when it doesn't, relative to 30 % of
+    the mix's level and weighted down.
+    History (2026-12-05): plain L1 over all stems left the quiet stems silent; then "relative to the stem's level
+    + 5 % of the mix" punished ANY output from an absent stem so hard that every stem that is often absent (kick
+    24 % of clips, toms 30 %, hats 45 %, cymbals 64 %, perc 49 %) collapsed to silence; only the snare (absent in
+    2 %) and the band survived."""
     err = (est - ref).abs().mean((-1, -2))                       # [B, S]
-    lvl = ref.abs().mean((-1, -2)) + 0.05 * mix.abs().mean((-1, -2))[:, None]
-    return (err / lvl).mean()
+    on = _present(ref, mix)
+    mlvl = mix.abs().mean((-1, -2))[:, None]
+    lvl = torch_where(on, ref.abs().mean((-1, -2)) + 1e-4, 0.3 * mlvl + 1e-4)
+    w = on.float() + absent_w * (~on).float()
+    return (w * err / lvl).sum() / w.sum()
+
+
+def torch_where(c, a, b):
+    import torch
+    return torch.where(c, a, b)
 
 
 def spec_loss(est, ref, mix, ffts=(2048, 512)):
-    """Log-magnitude spectrogram distance per stem. 2026-12-05: with waveform L1 alone (even per stem) the trial's
-    hats / cymbals / percussion outputs stayed at -60 dB while their targets sat at -13..-30 dB: every drum stem
-    starts as "all the drums", and silence is the cheapest way out for a quiet stem. In log magnitude a silent
-    output where a hat should be costs as much as a missing kick. eps (relative to the mix) keeps truly silent
-    stems from chasing noise."""
+    """Log-magnitude spectrogram distance, on the stems that play only (an absent stem is the waveform loss's job).
+    A silent output where a hat should be costs about as much as a missing kick."""
     import torch
     B, S, C, T = est.shape
-    e, r = est.mean(2).reshape(B * S, T), ref.mean(2).reshape(B * S, T)
+    on = _present(ref, mix).reshape(B * S)
+    if not bool(on.any()):
+        return est.sum() * 0
+    e, r = est.mean(2).reshape(B * S, T)[on], ref.mean(2).reshape(B * S, T)[on]
     m = mix.mean(1)
     tot = 0.0
     for n in ffts:
         w = torch.hann_window(n, device=est.device)
         st = lambda x: torch.stft(x, n, n // 4, window=w, return_complex=True).abs()
-        Me, Mr, Mm = st(e), st(r), st(m)
-        eps = 1e-3 * Mm.mean((-1, -2)).repeat_interleave(S)[:, None, None] + 1e-7
+        Me, Mr = st(e), st(r)
+        eps = (1e-2 * st(m).mean((-1, -2)).repeat_interleave(S)[on])[:, None, None] + 1e-7
         tot = tot + (torch.log(Me + eps) - torch.log(Mr + eps)).abs().mean()
     return tot / len(ffts)
 
