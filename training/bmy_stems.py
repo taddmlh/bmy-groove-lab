@@ -59,6 +59,11 @@ FAMILIES = {'shaken': ['shaker', 'guiro'], 'jingle': ['tambourine'], 'membrane':
 _STEM_VCSL = None
 
 
+def stem_band(cfg):
+    """data v2 bands also get plucky arpeggios (45 % of bands): percussion's best impostors."""
+    bt.P_ARP = 0.45 if cfg.data_v >= 2 else 0.0
+
+
 def stem_vcsl(cfg):
     global _STEM_VCSL
     if _STEM_VCSL is None and cfg.p_vcsl > 0:
@@ -156,6 +161,7 @@ def render_clip(hits, seconds, bpm, cfg, seed, split='train', meta=None):
         perc = a / (np.sqrt(np.mean(a ** 2)) + 1e-9) * kit_rms * 10 ** (rnd.uniform(*cfg.aux_db) / 20)
     other = np.zeros(n, np.float32)
     if rnd.random() < cfg.p_band:
+        stem_band(cfg)
         b = bt.render_backing(seconds + 0.1, bpm, rnd.randrange(1 << 30), cfg.sf2)
         b = np.pad(b, (0, max(0, n - len(b))))[:n]
         other = b / (np.sqrt(np.mean(b ** 2)) + 1e-9) * kit_rms * 10 ** (rnd.uniform(*cfg.backing_db) / 20)

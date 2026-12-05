@@ -468,6 +468,11 @@ KEYS = [0, 1, 2, 4, 5, 16, 17, 18]
 GUITARS = [24, 25, 26, 27, 28, 29, 30]
 PADS = [48, 49, 50, 52, 61, 62, 81, 88, 89, 90, 95]
 LEADS = [56, 57, 61, 65, 66, 71, 73, 80, 81, 82]
+# 2026-12-06 (Matt: "a real arpeggiated synth over some tracks ... quite percussive"): plucky, tonal 8th / 16th
+# arpeggios -- synth plucks, muted / clean guitar, mallets, kalimba, harp, pizzicato, clav -- are the band's best
+# impostors for percussion (sharp attacks on a grid). Off for the transcriber recipe; the stem data turns it on.
+ARPS = [80, 81, 84, 87, 28, 27, 12, 11, 13, 108, 46, 45, 6, 7]
+P_ARP = 0.0
 
 
 def backing_midi(seconds: float, bpm: float, rnd: random.Random):
@@ -487,6 +492,11 @@ def backing_midi(seconds: float, bpm: float, rnd: random.Random):
     parts = {'bass': rnd.choice(BASSES), 'comp': rnd.choice(KEYS + GUITARS)}
     if rnd.random() < 0.6: parts['pad'] = rnd.choice(PADS)
     if rnd.random() < 0.4: parts['lead'] = rnd.choice(LEADS)
+    if P_ARP and rnd.random() < P_ARP:
+        parts['arp'] = rnd.choice(ARPS)
+        arp_div = rnd.choice([2, 4, 4, 3])                       # 8ths, 16ths, triplets
+        arp_shape = rnd.choice(['up', 'down', 'updown', 'random'])
+        arp_gate = rnd.uniform(0.25, 0.7)
     insts = {k: pretty_midi.Instrument(program=p) for k, p in parts.items()}
     t, bar = 0.0, 0
     while t < seconds:
@@ -519,6 +529,15 @@ def backing_midi(seconds: float, bpm: float, rnd: random.Random):
                     p = 72 + key + scale[rnd.randrange(7)] + (12 if rnd.random() < 0.2 else 0)
                     insts['lead'].notes.append(pretty_midi.Note(rnd.randint(60, 110), p, st, st + d * 0.95))
                 st += d
+        if 'arp' in insts:
+            tones = sorted({60 + key + n + 12 * o for n in notes[:3] for o in (0, 1)})
+            seq = tones if arp_shape == 'up' else tones[::-1] if arp_shape == 'down' else tones + tones[-2:0:-1]
+            st, k = t, 0
+            while st < t + 4 * beat - 1e-6:
+                p = rnd.choice(tones) if arp_shape == 'random' else seq[k % len(seq)]
+                d = beat / arp_div
+                insts['arp'].notes.append(pretty_midi.Note(rnd.randint(70, 110) if k % arp_div == 0 else rnd.randint(45, 95), p, st, st + d * arp_gate))
+                st += d; k += 1
         t += 4 * beat
         bar += 1
     for i in insts.values():
