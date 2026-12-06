@@ -1,0 +1,12 @@
+Percussion scored as Matt wants it used (2026-12-06): transients in the right place, grouped into <= 3 lanes (sound re-pickable). onset F1 ignores labels; lane F1 maps each of the 3 biggest predicted lanes to one true part; under-kick = recall of percussion hits sharing a kick. Our perc stem + perc4 vs MVSep 53-stem percussion stems.
+                             onset F1  lane F1  under-kick recall
+BMY band2 (real perc)          0.820    0.758    0.81
+     04 0.97/0.97  05 0.34/0.21  06 0.71/0.71  11 0.79/0.60  13 0.99/0.97
+MVSep band2, lanes=label       0.743    0.410    0.98
+MVSep band2, lanes=stem        0.743    0.488    0.98
+     04 0.79/0.61  05 0.92/0.68  06 0.47/0.27  11 0.81/0.61  13 0.74/0.41
+BMY band1 (drum machine)       0.608    0.501    0.66
+     04 0.67/0.67  05 0.33/0.19  06 0.70/0.68  11 0.55/0.43  13 0.95/0.66
+MVSep band1, lanes=label       0.640    0.464    0.83
+MVSep band1, lanes=stem        0.640    0.498    0.83
+     04 0.22/0.21  05 0.80/0.59  06 0.78/0.53  11 0.79/0.70  13 0.81/0.54
