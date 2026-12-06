@@ -1,0 +1,51 @@
+Logic exam Band 2 (real recorded percussion): BMY 3-stem (data v2) vs MVSep BS-RoFormer 53 stems (mt_162). mv2drums = drums stem; mv2plus = drums + percussion-class hits from MVSep percussion/congas/tambourine/bells/triangle stems; mv2elem = MVSep kick/snare/toms/hh stems + drums-stem cymbals + the same percussion. Transcriber perc4. 2026-12-06
+01_funk_16th_hats.mid                start    0.02s  kick/snare matched 93/94
+02_funk_syncopated_hats.mid          start   24.03s  kick/snare matched 76/76
+03_halftime_shuffle_ghosts.mid       start   49.03s  kick/snare matched 68/68
+04_soul_shaker_behind_hats.mid       start   76.95s  kick/snare matched 45/45
+05_rock_congas_on_hats.mid           start  103.03s  kick/snare matched 46/46
+06_pop_tambourine.mid                start  124.85s  kick/snare matched 53/53
+07_reggae_side_stick.mid             start  144.85s  kick/snare matched 16/19
+08_rock_ride_crash.mid               start  176.43s  kick/snare matched 54/54
+09_ballad_quiet_hats.mid             start  195.18s  kick/snare matched 42/42
+10_hiphop_swung_16ths.mid            start  230.47s  kick/snare matched 67/71
+11_latin_cowbell_wood_bongos.mid     start  257.14s  kick/snare matched 54/54
+12_plain_rock_8ths.mid               start  280.00s  kick/snare matched 42/42
+13_tom_groove_tambourine.mid         start  300.68s  kick/snare matched 37/38
+
+song                           realdrums realsplit mv2drums mv2plus mv2elem
+01_funk_16th_hats.mid           0.904  0.899  0.891  0.891  0.897
+02_funk_syncopated_hats.mid     0.934  0.896  0.928  0.922  0.924
+03_halftime_shuffle_ghosts.mid  0.921  0.918  0.953  0.953  0.696
+04_soul_shaker_behind_hats.mid  0.348  0.797  0.712  0.481  0.183
+05_rock_congas_on_hats.mid      0.689  0.692  0.738  0.756  0.742
+06_pop_tambourine.mid           0.467  0.580  0.770  0.740  0.608
+07_reggae_side_stick.mid        0.792  0.792  0.929  0.906  0.550
+08_rock_ride_crash.mid          0.818  0.812  0.838  0.832  0.807
+09_ballad_quiet_hats.mid        0.823  0.814  0.905  0.905  0.905
+10_hiphop_swung_16ths.mid       0.926  0.918  0.906  0.896  0.861
+11_latin_cowbell_wood_bongos.m  0.559  0.743  0.556  0.739  0.648
+12_plain_rock_8ths.mid          0.897  0.897  0.849  0.849  0.612
+13_tom_groove_tambourine.mid    0.341  0.717  0.299  0.592  0.598
+MEAN                            0.725  0.806  0.790  0.805  0.695
+
+class       realdrums found/false   realsplit found/false   mv2drums found/false   mv2plus found/false   mv2elem found/false
+kick          366/371  F1 0.93 +47      366/371  F1 0.93 +47      367/371  F1 0.95 +38      367/371  F1 0.95 +38      365/371  F1 0.95 +32 
+snare         327/331  F1 0.91 +60      327/331  F1 0.91 +60      329/331  F1 0.94 +37      329/331  F1 0.94 +37      318/331  F1 0.95 +20 
+tomHigh        13/33   F1 0.39 +20       13/33   F1 0.39 +20       11/33   F1 0.49 +1        11/33   F1 0.49 +1         0/33   F1 0.00 +17 
+tomMid         14/27   F1 0.34 +42       14/27   F1 0.34 +42        7/27   F1 0.32 +10        7/27   F1 0.32 +10        0/27   F1 0.00 +3  
+tomFloor       41/89   F1 0.54 +21       41/89   F1 0.54 +21       20/89   F1 0.33 +14       20/89   F1 0.33 +14        5/89   F1 0.09 +14 
+hhClosed      546/764  F1 0.82 +26      546/764  F1 0.82 +26      653/764  F1 0.90 +38      653/764  F1 0.90 +38      369/764  F1 0.65 +1  
+hhOpen          0/6    F1 0.00 +8         0/6    F1 0.00 +8         0/6    F1 0.00 +9         0/6    F1 0.00 +9         2/6    F1 0.22 +10 
+crash          34/37   F1 0.96 +0        34/37   F1 0.96 +0        24/37   F1 0.76 +2        24/37   F1 0.76 +2        24/37   F1 0.76 +2  
+ride           51/81   F1 0.73 +7        51/81   F1 0.73 +7        53/81   F1 0.49 +84       53/81   F1 0.49 +84       53/81   F1 0.49 +84 
+shaker          0/128  F1 0.00 +92      125/128  F1 0.65 +131      62/128  F1 0.63 +6        62/128  F1 0.63 +6         0/128  F1 0.00 +0  
+tambourine      0/176  F1 0.00 +0       176/176  F1 0.90 +37       14/176  F1 0.14 +6       176/176  F1 0.61 +221     176/176  F1 0.62 +217
+bell            0/64   F1 0.00 +1        42/64   F1 0.71 +13        5/64   F1 0.07 +68       64/64   F1 0.30 +294      64/64   F1 0.31 +279
+handDrum        4/120  F1 0.05 +25       40/120  F1 0.39 +45       51/120  F1 0.48 +40      111/120  F1 0.77 +56      109/120  F1 0.89 +17 
+wood            0/32   F1 0.00 +0         0/32   F1 0.00 +4         0/32   F1 0.00 +2         0/32   F1 0.00 +8         0/32   F1 0.00 +6  
+realdrums pooled F1 0.697  missed heard as: hhClosed->nothing 67, shaker->nothing 63, hhClosed->snare 59, hhClosed->shaker 40, handDrum->hhClosed/kick 37, tambourine->nothing 33, handDrum->hhClosed 32
+realsplit pooled F1 0.790  missed heard as: hhClosed->snare 41, hhClosed->shaker 36, hhClosed->nothing 33, hhClosed->shaker/tambourine 28, handDrum->hhClosed 18, handDrum->hhClosed/kick 15, hhClosed->shaker/snare 13
+mv2drums pooled F1 0.758  missed heard as: hhClosed->nothing 30, shaker->nothing 30, tambourine->bell 27, tomFloor->kick 26, hhClosed->snare 24, bell->hhClosed 24, tambourine->nothing 20
+mv2plus pooled F1 0.758  missed heard as: tomFloor->bell/kick/tambourine 27, shaker->bell/tambourine 26, hhClosed->snare 20, hhClosed->nothing 15, hhClosed->tambourine 13, ride->ride/snare 11, shaker->bell/hhClosed/tambourine 10
+mv2elem pooled F1 0.668  missed heard as: hhClosed->nothing 114, shaker->bell/tambourine 64, hhClosed->kick 45, hhClosed->bell/tambourine 40, hhClosed->snare 28, tomFloor->bell/kick/tambourine 28, hhClosed->tambourine 26
