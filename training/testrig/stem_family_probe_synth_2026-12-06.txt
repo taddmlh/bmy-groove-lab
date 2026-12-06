@@ -1,0 +1,11 @@
+Same probe, drum-machine percussion (SynthPercussion, data v3) through the data v2 splitter: the Logic exam's pattern (cowbell -> other, tambourine / shaker -> drums). 4 clips per row. 2026-12-06
+membrane  band       perc goes to: drums   27%  perc   38%  other   32%   perc SDR   4.9 dB
+membrane  drums      perc goes to: drums   53%  perc   43%  other    5%   perc SDR   7.6 dB
+metal     band       perc goes to: drums    6%  perc    2%  other   91%   perc SDR   0.2 dB
+metal     drums      perc goes to: drums   20%  perc   26%  other   52%   perc SDR   1.9 dB
+wood      band       perc goes to: drums    1%  perc   94%  other    4%   perc SDR  18.1 dB
+wood      drums      perc goes to: drums    1%  perc   99%  other   -0%   perc SDR  24.5 dB
+shaken    band       perc goes to: drums   55%  perc   35%  other    6%   perc SDR   2.8 dB
+shaken    drums      perc goes to: drums   61%  perc   38%  other   -1%   perc SDR   3.7 dB
+jingle    band       perc goes to: drums   88%  perc    1%  other    9%   perc SDR   0.0 dB
+jingle    drums      perc goes to: drums   88%  perc    8%  other    1%   perc SDR   0.5 dB

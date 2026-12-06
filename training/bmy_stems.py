@@ -89,6 +89,93 @@ def colour_perc(y, rnd):
     return (z / (np.abs(z).max() + 1e-9) * pk).astype(np.float32)
 
 
+class SynthPercussion:
+    """2026-12-06 (data v3): drum-machine percussion, synthesised here (no samples, no licence questions).
+    Matt's Logic exam percussion (Retro Percussion+) is drum-machine sound -- 808 / CR-78 / 909-style congas, cowbell,
+    claves, maracas -- and the data v2 splitter, trained on recorded (VCSL) percussion only, put almost none of it in
+    the percussion stem. Same interface as bt.VcslPercussion (.pools, .render). Each clip gets its own "machine":
+    tunings, decays, filters and sometimes a lo-fi (bit / rate) character."""
+
+    pools = {n: True for n in (82, 70, 69, 54, 56, 75, 76, 77, 62, 63, 64, 60, 61, 73, 74, 81, 80, 67, 68)}
+    F0 = {64: (150, 210), 63: (200, 290), 62: (260, 380), 61: (300, 420), 60: (420, 620)}    # low conga .. high bongo
+
+    @staticmethod
+    def _env(n, tau, att=0.0005):
+        t = np.arange(n) / SR
+        return (np.minimum(1, t / att) * np.exp(-t / tau)).astype(np.float32)
+
+    def _hit(self, p, m, g):
+        """one hit of note p for machine m (dict of per-clip choices); g: np Generator (per hit variation)"""
+        from scipy.signal import butter, lfilter
+        t = lambda sec: np.arange(int(sec * SR)) / SR
+        if p in self.F0:                                       # tom-like membrane: sine (or triangle) with pitch drop
+            f0 = m[p]; n = int(0.6 * SR); tt = t(0.6)
+            f = f0 * (1 + m['bend'] * np.exp(-tt / m['bend_t']))
+            ph = 2 * np.pi * np.cumsum(f) / SR
+            w = np.sin(ph) if m['tri'] < 0.6 else 2 / np.pi * np.arcsin(np.sin(ph))
+            y = w * self._env(n, m['mtau'] * (220 / f0) ** 0.5) + m['click'] * g.standard_normal(n) * self._env(n, 0.002)
+        elif p in (56, 67, 68):                                # cowbell / agogo: two detuned squares through a band-pass
+            n = int(0.7 * SR); tt = t(0.7)
+            f1 = m['bell'] * (1 if p == 56 else (1.35 if p == 67 else 1.05)); f2 = f1 * m['bell_r']
+            sq = lambda f: np.sign(np.sin(2 * np.pi * f * tt)) if m['sq'] else np.sin(2 * np.pi * f * tt)
+            y = sq(f1) + 0.8 * sq(f2)
+            b, a = butter(2, [min(f1 * 0.8, 0.45 * SR), min(f2 * 3.5, 0.45 * SR)], 'band', fs=SR); y = lfilter(b, a, y)
+            y = y * (0.6 * self._env(n, 0.012) + 0.4 * self._env(n, m['btau']))
+        elif p == 75:                                          # claves: a short high sine
+            n = int(0.15 * SR); y = np.sin(2 * np.pi * m['clave'] * t(0.15)) * self._env(n, m['ctau'])
+        elif p in (76, 77):                                    # woodblock / rim: two partials, fast decay
+            n = int(0.2 * SR); f = m['wood'] * (1 if p == 76 else 0.8); tt = t(0.2)
+            y = (np.sin(2 * np.pi * f * tt) + 0.4 * np.sin(2 * np.pi * f * m['wood_r'] * tt)) * self._env(n, m['wtau'])
+        elif p in (81, 80):                                    # triangle: inharmonic partials, open or muted
+            n = int((1.2 if p == 81 else 0.12) * SR); tt = np.arange(n) / SR
+            y = sum(a * np.sin(2 * np.pi * m['tri_f'] * r * tt) for r, a in ((1, 1), (2.76, .6), (5.4, .4), (8.9, .25)))
+            y = y * self._env(n, m['ttau'] if p == 81 else 0.03)
+        elif p in (73, 74):                                    # guiro: a run of noise ticks
+            n = int(0.25 * SR); y = np.zeros(n)
+            k, gap = int(g.integers(6, 14)), m['gap']
+            for j in range(k):
+                i = int(j * gap * SR)
+                if i < n - 200: y[i:i + 200] += g.standard_normal(200) * np.exp(-np.arange(200) / 40)
+            b, a = butter(2, [1500, 6000], 'band', fs=SR); y = lfilter(b, a, y)
+        else:                                                  # maracas / shaker / cabasa (82, 70, 69), tambourine (54)
+            n = int((0.35 if p == 54 else 0.12) * SR); tt = np.arange(n) / SR
+            y = g.standard_normal(n)
+            b, a = butter(2, m['hp'] * (0.8 if p == 54 else 1), 'high', fs=SR); y = lfilter(b, a, y)
+            att = m['satt'] if p != 54 else 0.0008
+            y = y * self._env(n, m['stau'] * (3 if p == 54 else 1), att)
+            if p == 54:                                        # jingles: inharmonic high partials
+                y = y + 0.5 * sum(np.sin(2 * np.pi * m['jf'] * r * tt + g.uniform(0, 6)) for r in (1, 1.41, 1.83)) * self._env(n, m['stau'] * 2.5)
+        y = np.asarray(y, np.float32)
+        if m['lofi']:                                          # 8-12 bit, sample-and-hold rate reduction
+            q = 2 ** m['bits']; h = m['hold']
+            y = np.repeat(y[::h], h)[:len(y)]; y = np.round(y / (np.abs(y).max() + 1e-9) * q) / q
+        return (y / (np.abs(y).max() + 1e-9)).astype(np.float32)
+
+    def render(self, labels, seconds, rnd):
+        g = np.random.default_rng(rnd.randrange(1 << 30))
+        m = {k: rnd.uniform(*r) for k, r in self.F0.items()}
+        m.update(bend=rnd.uniform(0.05, 0.8), bend_t=rnd.uniform(0.004, 0.03), tri=rnd.random(), mtau=rnd.uniform(0.05, 0.3),
+                 click=rnd.uniform(0, 0.4), bell=rnd.uniform(480, 640), bell_r=rnd.uniform(1.4, 1.6), sq=rnd.random() < 0.7,
+                 btau=rnd.uniform(0.06, 0.3), clave=rnd.uniform(1800, 3200), ctau=rnd.uniform(0.012, 0.045),
+                 wood=rnd.uniform(600, 1500), wood_r=rnd.uniform(2.2, 3.1), wtau=rnd.uniform(0.015, 0.06),
+                 tri_f=rnd.uniform(1200, 3500), ttau=rnd.uniform(0.3, 1.0), gap=rnd.uniform(0.012, 0.025),
+                 hp=rnd.uniform(3000, 8000), satt=rnd.uniform(0.001, 0.015), stau=rnd.uniform(0.015, 0.07),
+                 jf=rnd.uniform(5000, 11000), lofi=rnd.random() < 0.35, bits=rnd.randint(6, 11), hold=rnd.randint(1, 3))
+        out = np.zeros(int(seconds * SR) + SR, np.float32)
+        cache = {}
+        for t, p, v in labels:
+            if p not in cache or g.random() < 0.3:             # a few fresh hits per note: noise parts differ
+                cache[p] = self._hit(p, m, g)
+            y = cache[p] * (v / 127.0) ** 1.6
+            i = int(t * SR)
+            if i < len(out):
+                out[i:i + len(y)] += y[:len(out) - i]
+        return out[:int(seconds * SR)]
+
+
+_SYNTH = SynthPercussion()
+
+
 @dataclass
 class StemConfig(bt.PrepConfig):
     clip_s: float = 10.0                # stored clip length
@@ -102,6 +189,8 @@ class StemConfig(bt.PrepConfig):
     p_band: float = 0.85                # a generated band on "other" (else drums only)
     backing_db: tuple = (-9.0, 9.0)
     data_v: int = 1                     # 2: more percussion instruments, family-balanced parts, coloured perc stem
+                                        # 3 (2026-12-06): + drum-machine percussion (SynthPercussion), more metal
+    p_synth: float = 0.4                # data v3: share of percussion parts played by SynthPercussion
 
 
 def _same_rnd(seed):
@@ -149,14 +238,18 @@ def render_clip(hits, seconds, bpm, cfg, seed, split='train', meta=None):
         kinds = None
         if cfg.data_v >= 2:                                   # families evenly, 1-2 parts
             fams = rnd.sample(sorted(FAMILIES), 1 if rnd.random() < 0.6 else 2)
+            if cfg.data_v >= 3 and 'metal' not in fams and rnd.random() < 0.25:
+                fams[-1] = 'metal'                            # v3: cowbell / agogo lost to pitched bands -> more of them
             kinds = [rnd.choice(FAMILIES[f]) for f in fams]
+        synth = cfg.data_v >= 3 and rnd.random() < cfg.p_synth
         a, ah = bt.render_aux(seconds + 0.1, bpm, rnd, cfg.sf2, t0, kinds=kinds, kicks=kicks,
-                              vcsl=stem_vcsl(cfg) if cfg.data_v >= 2 else bt.vcsl_percussion(cfg), p_vcsl=cfg.p_vcsl)
+                              vcsl=_SYNTH if synth else stem_vcsl(cfg) if cfg.data_v >= 2 else bt.vcsl_percussion(cfg),
+                              p_vcsl=1.0 if synth else cfg.p_vcsl)
         a = np.pad(a, (0, max(0, n - len(a))))[:n]
         if cfg.data_v >= 2:
             a = colour_perc(a, rnd)
         if meta is not None:
-            meta.update(kinds=kinds or [], families=[f for f in FAMILIES if set(FAMILIES[f]) & set(kinds or [])],
+            meta.update(synth=synth if cfg.data_v >= 3 else False, kinds=kinds or [], families=[f for f in FAMILIES if set(FAMILIES[f]) & set(kinds or [])],
                         perc_hits=[(t, p) for t, p, _ in ah])
         perc = a / (np.sqrt(np.mean(a ** 2)) + 1e-9) * kit_rms * 10 ** (rnd.uniform(*cfg.aux_db) / 20)
     other = np.zeros(n, np.float32)
@@ -316,6 +409,7 @@ class StemTrainConfig:
     layout: str = '7'                   # '7' stems, or '3' = drums / perc / other (percussion proof of concept)
     perc_boost: float = 0.0             # share of examples drawn from clips with percussion
     perc_gain_db: float = 0.0           # percussion level boost (curriculum)
+    init: str = ''                      # warm start: a bmy_stems*.pt (2026-12-06: data v3 starts from the v2 model)
     ckpt_every: int = 500
     val_every: int = 1000
 
@@ -406,6 +500,10 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
         c = torch.load(ck, map_location=device, weights_only=False)
         m.load_state_dict(c['model']); opt.load_state_dict(c['opt']); step = c['step']
         log(f'resumed at step {step}')
+    elif cfg.init:
+        c = torch.load(cfg.init, map_location=device, weights_only=False)
+        assert list(c.get('sources', [])) == names, f'{cfg.init} has stems {c.get("sources")}, not {names}'
+        m.load_state_dict(c['state']); log(f'warm start from {cfg.init}')
     log(f'{len(data)} train clips, segment {seg:.1f} s, {sum(p.numel() for p in m.parameters()) / 1e6:.1f} M params')
     t0, run = time.time(), 0.0
     while step < cfg.steps:
