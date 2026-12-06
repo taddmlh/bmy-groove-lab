@@ -83,7 +83,10 @@ if (which === 'adtof') {
   await B.loadBmyt(ort, modelPath || path.join(repo, 'models/bmy_drums.onnx'));
   for (const w of wavs) {
     const mono = normalise(readWav(w));
-    out[w] = finish(w, mono, await B.bmytHits(ort, mono, { weak: play ? 0.5 : 1 })).map(h => ({ time: +h.time.toFixed(3), cls: h.cls, model: h.model }));
+    // RIG_WEAK=0.5: also keep weaker candidates (threshold x 0.5) with their confidence, for precision-recall sweeps
+    const wk = process.env.RIG_WEAK ? +process.env.RIG_WEAK : null;
+    const hs = await B.bmytHits(ort, mono, { weak: wk ?? (play ? 0.5 : 1) });
+    out[w] = (wk ? hs : finish(w, mono, hs)).map(h => ({ time: +h.time.toFixed(3), cls: h.cls, model: h.model, ...(wk ? { conf: h.conf, weak: !!h.weak } : {}) }));
   }
 }
 fs.writeFileSync(outFile, JSON.stringify(out));
