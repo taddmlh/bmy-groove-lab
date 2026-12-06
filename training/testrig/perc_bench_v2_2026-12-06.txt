@@ -1,0 +1,44 @@
+Percussion bench, dev half (Live Percussion Sample Pack, TEST ONLY), 39 variants on Matt's Logic kit + band. Splitter: data v2 3-stem. Transcriber perc4. Top: no role rules; bottom: stem roles both ways. 2026-12-06
+== v2: percussion onset F1 0.496  lane F1 0.460  under-kick recall 0.37  perc SI-SDR 4.1 dB  | kit F1 kick 0.865 snare 0.833 hats 0.603
+onset F1 by instrument (variants containing it): shaker 0.09  guiro 0.37  conga 0.48  wood 0.49  cowbell 0.65  agogo 0.66  bongo 0.69  claves 0.76  tambourine 0.77  triangle 0.82
+== v2: percussion onset F1 0.736  lane F1 0.635  under-kick recall 0.84  perc SI-SDR 4.1 dB  | kit F1 kick 0.870 snare 0.836 hats 0.616
+onset F1 by instrument (variants containing it): agogo 0.52  conga 0.57  wood 0.59  guiro 0.64  claves 0.66  cowbell 0.69  bongo 0.71  triangle 0.78  tambourine 0.81  shaker 0.84
+  01_0 onset 0.73 lanes 0.63 SI-SDR  13.3  claves
+  01_1 onset 0.86 lanes 0.79 SI-SDR  10.4  triangle
+  01_2 onset 0.68 lanes 0.61 SI-SDR   7.6  shaker
+  02_0 onset 0.78 lanes 0.76 SI-SDR   9.9  shaker
+  02_1 onset 0.81 lanes 0.65 SI-SDR   4.1  bongo/shaker
+  02_2 onset 0.62 lanes 0.33 SI-SDR  -0.1  conga
+  03_0 onset 0.93 lanes 0.93 SI-SDR  11.0  shaker
+  03_1 onset 0.46 lanes 0.27 SI-SDR  -2.9  conga
+  03_2 onset 0.83 lanes 0.79 SI-SDR   2.4  guiro/tambourine
+  04_0 onset 0.90 lanes 0.88 SI-SDR   5.5  shaker
+  04_1 onset 0.75 lanes 0.72 SI-SDR  10.6  shaker
+  04_2 onset 0.43 lanes 0.42 SI-SDR  -3.3  agogo
+  05_0 onset 0.71 lanes 0.46 SI-SDR   4.5  conga
+  05_1 onset 0.57 lanes 0.43 SI-SDR  -0.8  conga
+  05_2 onset 0.43 lanes 0.39 SI-SDR  -0.7  guiro/wood
+  06_0 onset 0.76 lanes 0.77 SI-SDR   9.8  tambourine
+  06_1 onset 0.63 lanes 0.44 SI-SDR   0.8  tambourine
+  06_2 onset 0.50 lanes 0.26 SI-SDR   0.9  bongo
+  07_0 onset 0.71 lanes 0.45 SI-SDR   3.4  wood
+  07_1 onset 0.75 lanes 0.55 SI-SDR   9.8  cowbell/triangle
+  07_2 onset 0.28 lanes 0.19 SI-SDR -17.4  wood
+  08_0 onset 0.49 lanes 0.26 SI-SDR  -6.6  conga
+  08_1 onset 0.60 lanes 0.45 SI-SDR   2.7  claves/cowbell
+  08_2 onset 0.35 lanes 0.29 SI-SDR  -5.1  agogo
+  09_0 onset 0.83 lanes 0.81 SI-SDR   1.5  shaker
+  09_1 onset 0.86 lanes 0.55 SI-SDR  10.0  tambourine
+  09_2 onset 0.66 lanes 0.44 SI-SDR   3.6  bongo
+  10_0 onset 0.48 lanes 0.47 SI-SDR   2.8  cowbell/guiro
+  10_1 onset 0.72 lanes 0.56 SI-SDR  -0.9  cowbell/triangle
+  10_2 onset 0.95 lanes 0.94 SI-SDR  14.0  shaker
+  11_0 onset 0.82 lanes 0.68 SI-SDR   2.6  bongo/cowbell/wood
+  11_1 onset 0.74 lanes 0.51 SI-SDR   0.4  bongo/cowbell/wood
+  11_2 onset 0.59 lanes 0.51 SI-SDR   2.3  guiro
+  12_0 onset 0.91 lanes 0.89 SI-SDR  15.8  shaker
+  12_1 onset 0.79 lanes 0.72 SI-SDR   4.2  agogo/shaker
+  12_2 onset 0.84 lanes 0.75 SI-SDR   4.6  guiro
+  13_0 onset 0.97 lanes 0.95 SI-SDR  11.3  tambourine
+  13_1 onset 0.82 lanes 0.74 SI-SDR   3.8  tambourine
+  13_2 onset 0.94 lanes 0.93 SI-SDR  15.8  shaker
