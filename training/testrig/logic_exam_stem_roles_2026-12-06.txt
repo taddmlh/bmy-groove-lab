@@ -1,0 +1,76 @@
+Stem-role rule (Matt, 2026-12-06: hats are always there, a shaker is an added part). realkit = drums stem with shaker/tambourine -> hat and hand drum/bell/wood dropped, + percussion stem; realrule* = grid rule. Band 2, data v2 splitter, perc4.
+01_funk_16th_hats.mid                start    0.02s  kick/snare matched 93/94
+02_funk_syncopated_hats.mid          start   24.03s  kick/snare matched 76/76
+03_halftime_shuffle_ghosts.mid       start   49.03s  kick/snare matched 68/68
+04_soul_shaker_behind_hats.mid       start   76.95s  kick/snare matched 45/45
+05_rock_congas_on_hats.mid           start  103.03s  kick/snare matched 46/46
+06_pop_tambourine.mid                start  124.85s  kick/snare matched 53/53
+07_reggae_side_stick.mid             start  144.85s  kick/snare matched 16/19
+08_rock_ride_crash.mid               start  176.43s  kick/snare matched 54/54
+09_ballad_quiet_hats.mid             start  195.18s  kick/snare matched 42/42
+10_hiphop_swung_16ths.mid            start  230.47s  kick/snare matched 67/71
+11_latin_cowbell_wood_bongos.mid     start  257.14s  kick/snare matched 54/54
+12_plain_rock_8ths.mid               start  280.00s  kick/snare matched 42/42
+13_tom_groove_tambourine.mid         start  300.68s  kick/snare matched 37/38
+
+song                           realdrums realsplit realrule3 realkit mv2plus
+01_funk_16th_hats.mid           0.904  0.899  0.901  0.899  0.891
+02_funk_syncopated_hats.mid     0.934  0.896  0.904  0.896  0.922
+03_halftime_shuffle_ghosts.mid  0.921  0.918  0.921  0.918  0.953
+04_soul_shaker_behind_hats.mid  0.348  0.797  0.793  0.797  0.481
+05_rock_congas_on_hats.mid      0.689  0.692  0.693  0.682  0.756
+06_pop_tambourine.mid           0.467  0.580  0.582  0.800  0.740
+07_reggae_side_stick.mid        0.792  0.792  0.792  0.805  0.906
+08_rock_ride_crash.mid          0.818  0.812  0.818  0.812  0.832
+09_ballad_quiet_hats.mid        0.823  0.814  0.823  0.814  0.905
+10_hiphop_swung_16ths.mid       0.926  0.918  0.926  0.921  0.896
+11_latin_cowbell_wood_bongos.m  0.559  0.743  0.749  0.741  0.739
+12_plain_rock_8ths.mid          0.897  0.897  0.897  0.897  0.849
+13_tom_groove_tambourine.mid    0.341  0.717  0.722  0.748  0.592
+MEAN                            0.725  0.806  0.809  0.825  0.805
+
+class       realdrums found/false   realsplit found/false   realrule3 found/false   realkit found/false   mv2plus found/false
+kick          366/371  F1 0.93 +47      366/371  F1 0.93 +47      366/371  F1 0.93 +47      366/371  F1 0.93 +47      367/371  F1 0.95 +38 
+snare         327/331  F1 0.91 +60      327/331  F1 0.91 +60      327/331  F1 0.91 +60      327/331  F1 0.91 +60      329/331  F1 0.94 +37 
+tomHigh        13/33   F1 0.39 +20       13/33   F1 0.39 +20       13/33   F1 0.39 +20       13/33   F1 0.39 +20       11/33   F1 0.49 +1  
+tomMid         14/27   F1 0.34 +42       14/27   F1 0.34 +42       14/27   F1 0.34 +42       14/27   F1 0.34 +42        7/27   F1 0.32 +10 
+tomFloor       41/89   F1 0.54 +21       41/89   F1 0.54 +21       41/89   F1 0.54 +21       41/89   F1 0.54 +21       20/89   F1 0.33 +14 
+hhClosed      546/764  F1 0.82 +26      546/764  F1 0.82 +26      546/764  F1 0.82 +28      601/764  F1 0.84 +63      653/764  F1 0.90 +38 
+hhOpen          0/6    F1 0.00 +8         0/6    F1 0.00 +8         0/6    F1 0.00 +8         0/6    F1 0.00 +8         0/6    F1 0.00 +9  
+crash          34/37   F1 0.96 +0        34/37   F1 0.96 +0        34/37   F1 0.96 +0        34/37   F1 0.96 +0        24/37   F1 0.76 +2  
+ride           51/81   F1 0.73 +7        51/81   F1 0.73 +7        51/81   F1 0.73 +7        51/81   F1 0.73 +7        53/81   F1 0.49 +84 
+shaker          0/128  F1 0.00 +92      125/128  F1 0.65 +131     124/128  F1 0.67 +117     125/128  F1 0.86 +39       62/128  F1 0.63 +6  
+tambourine      0/176  F1 0.00 +0       176/176  F1 0.90 +37      176/176  F1 0.90 +37      176/176  F1 0.90 +37      176/176  F1 0.61 +221
+bell            0/64   F1 0.00 +1        42/64   F1 0.71 +13       42/64   F1 0.75 +6        42/64   F1 0.71 +12       64/64   F1 0.30 +294
+handDrum        4/120  F1 0.05 +25       40/120  F1 0.39 +45       39/120  F1 0.38 +45       36/120  F1 0.41 +21      111/120  F1 0.77 +56 
+wood            0/32   F1 0.00 +0         0/32   F1 0.00 +4         0/32   F1 0.00 +0         0/32   F1 0.00 +4         0/32   F1 0.00 +8  
+realdrums pooled F1 0.697  missed heard as: hhClosed->nothing 67, shaker->nothing 63, hhClosed->snare 59, hhClosed->shaker 40, handDrum->hhClosed/kick 37, tambourine->nothing 33, handDrum->hhClosed 32
+realsplit pooled F1 0.790  missed heard as: hhClosed->snare 41, hhClosed->shaker 36, hhClosed->nothing 33, hhClosed->shaker/tambourine 28, handDrum->hhClosed 18, handDrum->hhClosed/kick 15, hhClosed->shaker/snare 13
+realrule3 pooled F1 0.793  missed heard as: hhClosed->snare 43, hhClosed->shaker 36, hhClosed->nothing 33, hhClosed->shaker/tambourine 28, handDrum->hhClosed 18, handDrum->hhClosed/kick 17, hhClosed->crash/kick 12
+realkit pooled F1 0.818  missed heard as: hhClosed->snare 40, hhClosed->nothing 33, hhClosed->shaker 24, handDrum->hhClosed 18, handDrum->hhClosed/kick 15, hhClosed->shaker/snare 13, hhClosed->crash/kick 12
+mv2plus pooled F1 0.758  missed heard as: tomFloor->bell/kick/tambourine 27, shaker->bell/tambourine 26, hhClosed->snare 20, hhClosed->nothing 15, hhClosed->tambourine 13, ride->ride/snare 11, shaker->bell/hhClosed/tambourine 10
+
+Original band (drum machine): MVSep 53-stem this run (mv1*) vs ours
+MEAN                            0.773  0.758  0.758  0.861  0.776  0.790
+
+class       v2drums found/false   v2split found/false    v2kit found/false    mvsep found/false   mv1drums found/false   mv1plus found/false
+kick          365/371  F1 0.93 +45      365/371  F1 0.93 +45      365/371  F1 0.93 +45      367/371  F1 0.96 +24      367/371  F1 0.95 +34      367/371  F1 0.95 +34 
+snare         328/331  F1 0.92 +57      328/331  F1 0.92 +57      328/331  F1 0.92 +57      331/331  F1 0.96 +30      331/331  F1 0.95 +34      331/331  F1 0.95 +34 
+tomHigh        15/33   F1 0.46 +17       15/33   F1 0.46 +17       15/33   F1 0.46 +17       19/33   F1 0.73 +0        18/33   F1 0.64 +5        18/33   F1 0.64 +5  
+tomMid         12/27   F1 0.47 +12       12/27   F1 0.47 +12       12/27   F1 0.47 +12        6/27   F1 0.32 +4        15/27   F1 0.56 +12       15/27   F1 0.56 +12 
+tomFloor       40/89   F1 0.58 +10       40/89   F1 0.58 +10       40/89   F1 0.58 +10       24/89   F1 0.40 +6        26/89   F1 0.42 +9        26/89   F1 0.42 +9  
+hhClosed      640/764  F1 0.90 +12      640/764  F1 0.90 +12      640/764  F1 0.90 +15      685/764  F1 0.94 +2       640/764  F1 0.91 +7       640/764  F1 0.91 +7  
+hhOpen          0/6    F1 0.00 +3         0/6    F1 0.00 +3         0/6    F1 0.00 +3         0/6    F1 0.00 +9         0/6    F1 0.00 +9         0/6    F1 0.00 +9  
+crash          36/37   F1 0.99 +0        36/37   F1 0.99 +0        36/37   F1 0.99 +0        32/37   F1 0.93 +0        23/37   F1 0.74 +2        23/37   F1 0.74 +2  
+ride           53/81   F1 0.72 +13       53/81   F1 0.72 +13       53/81   F1 0.72 +13       54/81   F1 0.72 +15       52/81   F1 0.45 +97       52/81   F1 0.45 +97 
+shaker          0/128  F1 0.00 +3        69/128  F1 0.24 +371      69/128  F1 0.24 +368      38/128  F1 0.45 +4         0/128  F1 0.00 +0         0/128  F1 0.00 +0  
+tambourine      0/176  F1 0.00 +0        66/176  F1 0.55 +0        66/176  F1 0.55 +0        77/176  F1 0.61 +1         1/176  F1 0.01 +3       176/176  F1 0.79 +96 
+bell            0/64   F1 0.00 +0         4/64   F1 0.09 +19        4/64   F1 0.09 +19       29/64   F1 0.53 +16        1/64   F1 0.03 +11       64/64   F1 0.46 +149
+handDrum        0/120  F1 0.00 +2         8/120  F1 0.12 +4         8/120  F1 0.12 +2        72/120  F1 0.62 +39       33/120  F1 0.40 +12       89/120  F1 0.55 +112
+wood            0/32   F1 0.00 +0         0/32   F1 0.00 +1         0/32   F1 0.00 +1        14/32   F1 0.56 +4         3/32   F1 0.17 +0        16/32   F1 0.53 +12 
+v2drums pooled F1 0.759  missed heard as: tambourine->nothing 68, shaker->nothing 65, hhClosed->snare 60, handDrum->hhClosed 33, hhClosed->nothing 29, handDrum->hhClosed/kick 25, shaker->hhClosed 24
+v2split pooled F1 0.734  missed heard as: shaker->nothing 48, hhClosed->snare 44, hhClosed->nothing 28, tambourine->shaker 27, handDrum->hhClosed 23, handDrum->hhClosed/kick 16, handDrum->kick 16
+v2kit pooled F1 0.734  missed heard as: shaker->nothing 48, hhClosed->snare 44, hhClosed->nothing 28, tambourine->shaker 27, handDrum->hhClosed 23, handDrum->hhClosed/kick 16, handDrum->kick 16
+mvsep pooled F1 0.840  missed heard as: shaker->nothing 57, tambourine->nothing 24, hhClosed->snare 19, hhClosed->nothing 17, tomFloor->kick 16, tambourine->hhClosed 15, tambourine->snare 14
+mv1drums pooled F1 0.754  missed heard as: shaker->nothing 65, tambourine->nothing 57, hhClosed->snare 39, hhClosed->nothing 28, tomFloor->kick 26, tambourine->snare 24, bell->hhClosed 23
+mv1plus pooled F1 0.781  missed heard as: shaker->nothing 65, hhClosed->nothing 26, shaker->hhClosed 20, tomFloor->kick 12, hhClosed->snare 11, shaker->kick 10, tomFloor->nothing 10
