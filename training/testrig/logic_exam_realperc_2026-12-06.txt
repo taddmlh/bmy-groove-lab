@@ -1,0 +1,83 @@
+Logic exam v2 band bounce (Matt's real recorded percussion, 'MY Percussion', Live Percussion Sample Pack) vs the original (Retro Percussion+, drum machine). Splitter: data v2 3-stem. realdrums/realsplit = band 2; v2drums/v2split = original band; mvsep = original band. 2026-12-06
+01_funk_16th_hats.mid                start    0.02s  kick/snare matched 94/94
+02_funk_syncopated_hats.mid          start   24.03s  kick/snare matched 76/76
+03_halftime_shuffle_ghosts.mid       start   49.03s  kick/snare matched 68/68
+04_soul_shaker_behind_hats.mid       start   76.95s  kick/snare matched 45/45
+05_rock_congas_on_hats.mid           start  103.03s  kick/snare matched 46/46
+06_pop_tambourine.mid                start  124.84s  kick/snare matched 53/53
+07_reggae_side_stick.mid             start  144.85s  kick/snare matched 16/19
+08_rock_ride_crash.mid               start  176.43s  kick/snare matched 54/54
+09_ballad_quiet_hats.mid             start  195.17s  kick/snare matched 42/42
+10_hiphop_swung_16ths.mid            start  230.47s  kick/snare matched 67/71
+11_latin_cowbell_wood_bongos.mid     start  257.14s  kick/snare matched 54/54
+12_plain_rock_8ths.mid               start  280.00s  kick/snare matched 42/42
+13_tom_groove_tambourine.mid         start  300.69s  kick/snare matched 36/38
+
+song                           v2drums v2split realdrums realsplit  mvsep
+01_funk_16th_hats.mid           0.905  0.903  0.904  0.899  0.928
+02_funk_syncopated_hats.mid     0.941  0.816  0.934  0.896  0.966
+03_halftime_shuffle_ghosts.mid  0.928  0.921  0.921  0.918  0.984
+04_soul_shaker_behind_hats.mid  0.576  0.798  0.348  0.797  0.718
+05_rock_congas_on_hats.mid      0.664  0.684  0.689  0.692  0.846
+06_pop_tambourine.mid           0.766  0.656  0.467  0.580  0.827
+07_reggae_side_stick.mid        0.824  0.824  0.792  0.792  0.961
+08_rock_ride_crash.mid          0.808  0.748  0.818  0.812  0.830
+09_ballad_quiet_hats.mid        0.845  0.827  0.823  0.814  0.931
+10_hiphop_swung_16ths.mid       0.938  0.855  0.926  0.918  0.946
+11_latin_cowbell_wood_bongos.m  0.542  0.483  0.559  0.743  0.690
+12_plain_rock_8ths.mid          0.912  0.837  0.897  0.897  0.934
+13_tom_groove_tambourine.mid    0.396  0.501  0.341  0.717  0.636
+MEAN                            0.773  0.758  0.725  0.806  0.861
+
+class       v2drums found/false   v2split found/false   realdrums found/false   realsplit found/false    mvsep found/false
+kick          365/371  F1 0.93 +45      365/371  F1 0.93 +45      366/371  F1 0.93 +47      366/371  F1 0.93 +47      367/371  F1 0.96 +24 
+snare         328/331  F1 0.92 +57      328/331  F1 0.92 +57      327/331  F1 0.91 +60      327/331  F1 0.91 +60      331/331  F1 0.96 +30 
+tomHigh        15/33   F1 0.46 +17       15/33   F1 0.46 +17       13/33   F1 0.39 +20       13/33   F1 0.39 +20       19/33   F1 0.73 +0  
+tomMid         12/27   F1 0.47 +12       12/27   F1 0.47 +12       14/27   F1 0.34 +42       14/27   F1 0.34 +42        6/27   F1 0.32 +4  
+tomFloor       40/89   F1 0.58 +10       40/89   F1 0.58 +10       41/89   F1 0.54 +21       41/89   F1 0.54 +21       24/89   F1 0.40 +6  
+hhClosed      640/764  F1 0.90 +12      640/764  F1 0.90 +12      546/764  F1 0.82 +26      546/764  F1 0.82 +26      685/764  F1 0.94 +2  
+hhOpen          0/6    F1 0.00 +3         0/6    F1 0.00 +3         0/6    F1 0.00 +8         0/6    F1 0.00 +8         0/6    F1 0.00 +9  
+crash          36/37   F1 0.99 +0        36/37   F1 0.99 +0        34/37   F1 0.96 +0        34/37   F1 0.96 +0        32/37   F1 0.93 +0  
+ride           53/81   F1 0.72 +13       53/81   F1 0.72 +13       51/81   F1 0.73 +7        51/81   F1 0.73 +7        54/81   F1 0.72 +15 
+shaker          0/128  F1 0.00 +3        69/128  F1 0.24 +371       0/128  F1 0.00 +92      125/128  F1 0.65 +131      38/128  F1 0.45 +4  
+tambourine      0/176  F1 0.00 +0        66/176  F1 0.55 +0         0/176  F1 0.00 +0       176/176  F1 0.90 +37       77/176  F1 0.61 +1  
+bell            0/64   F1 0.00 +0         4/64   F1 0.09 +19        0/64   F1 0.00 +1        42/64   F1 0.71 +13       29/64   F1 0.53 +16 
+handDrum        0/120  F1 0.00 +2         8/120  F1 0.12 +4         4/120  F1 0.05 +25       40/120  F1 0.39 +45       72/120  F1 0.62 +39 
+wood            0/32   F1 0.00 +0         0/32   F1 0.00 +1         0/32   F1 0.00 +0         0/32   F1 0.00 +4        14/32   F1 0.56 +4  
+v2drums pooled F1 0.759  missed heard as: tambourine->nothing 68, shaker->nothing 65, hhClosed->snare 60, handDrum->hhClosed 33, hhClosed->nothing 29, handDrum->hhClosed/kick 25, shaker->hhClosed 24
+v2split pooled F1 0.734  missed heard as: shaker->nothing 48, hhClosed->snare 44, hhClosed->nothing 28, tambourine->shaker 27, handDrum->hhClosed 23, handDrum->hhClosed/kick 16, handDrum->kick 16
+realdrums pooled F1 0.697  missed heard as: hhClosed->nothing 63, shaker->nothing 63, hhClosed->snare 58, hhClosed->shaker 43, tambourine->nothing 39, handDrum->hhClosed/kick 37, handDrum->hhClosed 32
+realsplit pooled F1 0.790  missed heard as: hhClosed->snare 40, hhClosed->shaker 36, hhClosed->nothing 32, hhClosed->shaker/tambourine 31, handDrum->hhClosed 18, handDrum->hhClosed/kick 15, hhClosed->shaker/snare 13
+mvsep pooled F1 0.840  missed heard as: shaker->nothing 57, tambourine->nothing 24, hhClosed->snare 19, hhClosed->nothing 17, tomFloor->kick 16, tambourine->hhClosed 15, tambourine->snare 14
+
+True-stem routing (band 2):
+perc: lag +0.001 s, gain 0.38
+drums: lag +0.012 s, gain 0.57
+arp: lag +0.001 s, gain 0.10
+
+whole song: where each true track ends up (% of its energy, projection)
+  perc   drums    13%  perc    66%  other    17%
+  drums  drums   103%  perc    -1%  other    -1%
+  arp    drums     5%  perc     1%  other    92%
+
+per song, the percussion track:
+  04_soul_shaker_behind_hats.m drums     1%  perc    17%  other    -3%   | arp -> perc    2% other  109%
+  05_rock_congas_on_hats.mid   drums    57%  perc    35%  other   149%   | arp -> perc    1% other   78%
+  06_pop_tambourine.mid        drums    18%  perc    20%  other    -1%   | arp -> perc    2% other   75%
+  11_latin_cowbell_wood_bongos drums    10%  perc   101%  other    18%
+  13_tom_groove_tambourine.mid drums    14%  perc    23%  other    -0%
+
+songs with the arp: ['03', '04', '05', '06', '07', '09']
+
+phase-free (cells where the track dominates the mix): share of output energy in each stem
+  perc  04_soul_shaker_behind_hats.m drums   37%  perc   43%  other   20%   (39540 cells)
+  perc  05_rock_congas_on_hats.mid   drums   29%  perc    8%  other   63%   (3757 cells)
+  perc  06_pop_tambourine.mid        drums   11%  perc   88%  other    1%   (72470 cells)
+  perc  11_latin_cowbell_wood_bongos drums   38%  perc   19%  other   43%   (49450 cells)
+  perc  13_tom_groove_tambourine.mid drums   35%  perc   62%  other    3%   (48375 cells)
+  arp   03_halftime_shuffle_ghosts.m drums   23%  perc    1%  other   76%   (4138 cells)
+  arp   04_soul_shaker_behind_hats.m drums   22%  perc    2%  other   76%   (1115 cells)
+  arp   05_rock_congas_on_hats.mid   drums   23%  perc    1%  other   76%   (1204 cells)
+  arp   06_pop_tambourine.mid        drums   34%  perc    1%  other   65%   (778 cells)
+  arp   07_reggae_side_stick.mid     drums   12%  perc    1%  other   88%   (2732 cells)
+  arp   09_ballad_quiet_hats.mid     drums    8%  perc    1%  other   91%   (2615 cells)
