@@ -1,0 +1,16 @@
+In-domain family probe, bmy_stems_3.pt (data v2), 6 clips per row, kits big_rusty/drs, VCSL percussion at -9..-3 dB vs kit. 'perc goes to' = projection of the true perc stem onto each output stem. 2026-12-06
+membrane  band+arp   perc goes to: drums   36%  perc   45%  other   14%   perc SDR   4.1 dB
+membrane  band       perc goes to: drums   31%  perc   51%  other   15%   perc SDR   4.7 dB
+membrane  drums      perc goes to: drums   49%  perc   50%  other    1%   perc SDR   4.6 dB
+metal     band+arp   perc goes to: drums   13%  perc   24%  other   62%   perc SDR   1.8 dB
+metal     band       perc goes to: drums   12%  perc   36%  other   51%   perc SDR   3.4 dB
+metal     drums      perc goes to: drums   11%  perc   69%  other   20%   perc SDR   9.0 dB
+wood      band+arp   perc goes to: drums   11%  perc   72%  other   15%   perc SDR   8.8 dB
+wood      band       perc goes to: drums   13%  perc   73%  other   12%   perc SDR   9.5 dB
+wood      drums      perc goes to: drums   23%  perc   76%  other    0%   perc SDR  12.0 dB
+shaken    band+arp   perc goes to: drums   31%  perc   56%  other   10%   perc SDR   5.6 dB
+shaken    band       perc goes to: drums   31%  perc   58%  other    9%   perc SDR   5.7 dB
+shaken    drums      perc goes to: drums   31%  perc   68%  other   -1%   perc SDR   6.9 dB
+jingle    band+arp   perc goes to: drums   19%  perc   61%  other   18%   perc SDR   6.1 dB
+jingle    band       perc goes to: drums   17%  perc   69%  other   11%   perc SDR   7.2 dB
+jingle    drums      perc goes to: drums   20%  perc   79%  other   -1%   perc SDR   9.2 dB
