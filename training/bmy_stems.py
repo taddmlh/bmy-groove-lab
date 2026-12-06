@@ -316,47 +316,118 @@ def prepare_stems(split, cfg, egmd, limit_s=None):
 class StemData:
     """Random training examples from the shards: stereo mix [2, L] and stems [7, 2, L]."""
 
-    def __init__(self, folder, seg_s, remix=0.3, seed=0, layout='7', perc_boost=0.0, perc_gain_db=0.0):
-        self.shards = [np.load(p, mmap_mode='r') for p in sorted(Path(folder).glob('shard_*.npy'))]
+    def __init__(self, folder, seg_s, remix=0.3, seed=0, layout='7', perc_boost=0.0, perc_gain_db=0.0,
+                 aligned=False, no_noise_synth=False, onset_w=0.0, kick_w=0.0, busy_hats=0.0):
+        paths = sorted(Path(folder).glob('shard_*.npy'))
+        self.shards = [np.load(p, mmap_mode='r') for p in paths]
+        self.meta = []                                         # per shard: list of clip metadata (data v2+), or Nones
+        for p, a in zip(paths, self.shards):
+            jp = p.with_suffix('.json')
+            m = json.load(open(jp)).get('meta') if jp.exists() else None
+            self.meta.append(m if m and len(m) == a.shape[0] else [None] * a.shape[0])
         self.index = [(i, j) for i, s in enumerate(self.shards) for j in range(s.shape[0])]
+        if no_noise_synth:                                     # 2026-12-06 v4: drop data-v3 clips whose percussion is
+            bad = lambda m: bool(m and m.get('synth') and set(m.get('families', [])) & {'shaken', 'jingle'})
+            self.index = [(i, j) for i, j in self.index if not bad(self.meta[i][j])]   # our noise-burst shakers / tambourines
         self.L, self.remix, self.rng = int(seg_s * SR), remix, np.random.default_rng(seed)
         self.groups = list(LAYOUTS[layout].values())
         self.perc_boost, self.perc_gain = perc_boost, 10 ** (perc_gain_db / 20)
         # clips whose percussion stem plays: drawn perc_boost of the time (percussion-focused curriculum)
-        self.with_perc = [(i, j) for i, j in self.index if perc_boost and int(np.abs(self.shards[i][j, 5]).max()) > 30]
+        self.with_perc = [(i, j) for i, j in self.index if (perc_boost or busy_hats) and int(np.abs(self.shards[i][j, 5]).max()) > 30]
+        # 2026-12-06 v4: one crop offset for every stem of an example. Before, each stem was cropped at its own random
+        # offset, so training mixes were never musically aligned (shaker not locked to the hats, percussion seldom
+        # really under a kick) -- found while reviewing the hat / shaker confusion.
+        self.aligned = aligned
+        self.onset_w, self.kick_w = onset_w, kick_w
+        HATS = {42, 44, 46, 22, 26}
+        def busy(m):
+            return bool(m and sum(1 for t, p in m.get('hits', []) if p in HATS) >= 3 * 10)   # >= 3 hats / s over 10 s
+        self.busy = [(i, j) for i, j in self.with_perc if busy(self.meta[i][j])] if busy_hats else []
+        self.busy_hats = busy_hats
 
     def __len__(self):
         return len(self.index)
 
-    def _crop(self, i, j, k):
+    def _crop(self, i, j, k, o=None):
         a = self.shards[i][j, k]
-        o = self.rng.integers(0, max(1, len(a) - self.L))
+        if o is None:
+            o = self.rng.integers(0, max(1, len(a) - self.L))
         x = np.asarray(a[o:o + self.L], np.float32) / 32767
         return np.pad(x, (0, self.L - len(x)))
 
-    def example(self):
-        pool = self.with_perc if self.with_perc and self.rng.random() < self.perc_boost else self.index
-        i, j = pool[self.rng.integers(len(pool))]
+    def _weights(self, m, o):
+        """[L] loss weights for the percussion stem: 1, + onset_w in the first 60 ms of each percussion hit, + kick_w
+        more when a kick lands within 30 ms of it (masked hits: 2026-12-06 review)."""
+        w = np.ones(self.L, np.float32)
+        if not (m and (self.onset_w or self.kick_w)):
+            return w
+        t0 = o / SR
+        kicks = [t for t, p in m.get('hits', []) if p in (35, 36)]
+        for t, p in m.get('perc_hits', []):
+            a = int((t - t0) * SR)
+            if -int(0.06 * SR) < a < self.L:
+                extra = self.onset_w + (self.kick_w if any(abs(t - k) < 0.03 for k in kicks) else 0.0)
+                w[max(0, a):max(0, a + int(0.06 * SR))] += extra
+        return w
+
+    def _stems(self, i, j):
+        """-> (mono stems, crop offset or None)"""
+        o = self.rng.integers(0, max(1, self.shards[i].shape[-1] - self.L)) if self.aligned else None
         mono = []
         for k in range(len(STEMS)):
             if self.rng.random() < self.remix:
                 i2, j2 = self.index[self.rng.integers(len(self.index))]
-                mono.append(self._crop(i2, j2, k))
+                mono.append(self._crop(i2, j2, k, o))
             else:
-                mono.append(self._crop(i, j, k))
+                mono.append(self._crop(i, j, k, o))
+        return mono, o
+
+    def _place(self, mono):
         st = np.zeros((len(STEMS), 2, self.L), np.float32)
         for k, m in enumerate(mono):
             g = 10 ** (self.rng.uniform(-4, 4) / 20) * (self.perc_gain if k == 5 else 1.0)
             p = self.rng.uniform(0.2, 0.8) * math.pi / 2 if STEMS[k] not in ('kick', 'snare') else math.pi / 4
             st[k, 0], st[k, 1] = m * g * math.cos(p), m * g * math.sin(p)
+        return st
+
+    def example(self, with_w=False):
+        pool = self.with_perc if self.with_perc and self.rng.random() < self.perc_boost else self.index
+        i, j = pool[self.rng.integers(len(pool))]
+        mono, o = self._stems(i, j)
+        st = self._place(mono)
         mix = st.sum(0)
         s = mix.std() + 1e-5
         out = np.stack([st[g].sum(0) for g in self.groups])
+        if with_w:
+            return mix / s, out / s, self._weights(self.meta[i][j], o if o is not None else 0)
         return mix / s, out / s
 
-    def batch(self, b):
-        xs, ys = zip(*(self.example() for _ in range(b)))
-        return np.stack(xs), np.stack(ys)
+    def pair(self):
+        """2026-12-06 review, counterfactual pair: the same crop with and without its percussion, one gain reference
+        (the full mix's). x1 = kit + band + perc; x0 = kit + band. Taught together: adding a shaker changes the
+        percussion output, and must not move the hats. Sources: clips with percussion, busy-hat ones busy_hats of the
+        time. -> (x1, y1, w), (x0, y0, w)"""
+        pool = self.busy if self.busy and self.rng.random() < self.busy_hats else self.with_perc
+        i, j = pool[self.rng.integers(len(pool))]
+        mono, o = self._stems(i, j)
+        st = self._place(mono)
+        st0 = st.copy(); st0[5] = 0
+        s = st.sum(0).std() + 1e-5
+        w = self._weights(self.meta[i][j], o if o is not None else 0)
+        y1 = np.stack([st[g].sum(0) for g in self.groups]); y0 = np.stack([st0[g].sum(0) for g in self.groups])
+        return (st.sum(0) / s, y1 / s, w), (st0.sum(0) / s, y0 / s, w)
+
+    def batch(self, b, p_pair=0.0):
+        """-> mixes [b, 2, L], stems [b, S, 2, L], percussion loss weights [b, L], is_pair (examples 0/1, 2/3 ... are
+        x1 / x0 of a counterfactual pair)"""
+        if p_pair and b % 2 == 0 and self.with_perc and self.rng.random() < p_pair:
+            ex = [e for _ in range(b // 2) for e in self.pair()]
+            pair = True
+        else:
+            ex = [self.example(with_w=True) for _ in range(b)]
+            pair = False
+        xs, ys, ws = zip(*ex)
+        return np.stack(xs), np.stack(ys), np.stack(ws), pair
 
 
 def build_model(sources=None):
@@ -410,6 +481,15 @@ class StemTrainConfig:
     perc_boost: float = 0.0             # share of examples drawn from clips with percussion
     perc_gain_db: float = 0.0           # percussion level boost (curriculum)
     init: str = ''                      # warm start: a bmy_stems*.pt (2026-12-06: data v3 starts from the v2 model)
+    # 2026-12-06 v4 ablations (independent review): each from the v2 model with a fresh optimiser
+    suffix: str = ''                    # output / checkpoint name: bmy_stems_3<suffix>.pt
+    aligned: bool = False               # one crop offset for all stems (fixes musically misaligned training mixes)
+    no_noise_synth: bool = False        # drop the data-v3 noise-burst shakers / tambourines
+    p_pair: float = 0.0                 # share of batches that are counterfactual pairs (with / without percussion)
+    busy_hats: float = 0.0              # share of pairs drawn from clips with busy hats (hat vs shaker negatives)
+    pair_w: float = 0.0                 # paired-difference loss weight (0: pairs taught with the plain loss only)
+    onset_w: float = 0.0                # extra percussion loss weight in the first 60 ms of each hit ...
+    kick_w: float = 0.0                 # ... and more again when a kick lands on it
     ckpt_every: int = 500
     val_every: int = 1000
 
@@ -420,7 +500,7 @@ def _present(ref, mix):
     return ref.abs().amax((-1, -2)) > 1e-4 * mix.abs().amax((-1, -2))[:, None]
 
 
-def stem_loss(est, ref, mix, tau=0.02, delta=0.01, absent_w=0.3):
+def stem_loss(est, ref, mix, tau=0.02, delta=0.01, absent_w=0.3, w=None, wk=None):
     """Per-source waveform loss with present and absent cases averaged SEPARATELY, then averaged over sources
     (2026-12-05 independent review, after FUSS):
       present: MAE(est, ref) / max(MAE(ref), tau * MAE(mix))   -- bounded: a tiny target can't blow up the loss
@@ -433,6 +513,11 @@ def stem_loss(est, ref, mix, tau=0.02, delta=0.01, absent_w=0.3):
     mlvl = mix.abs().mean((-1, -2))[:, None] + 1e-6           # [B, 1]
     err = (est - ref).abs().mean((-1, -2))
     act = err / torch.maximum(ref.abs().mean((-1, -2)), tau * mlvl)
+    if w is not None and wk is not None:                      # v4: onset-weighted error on one stem (percussion)
+        ww = w[:, None, :]
+        e_w = ((est[:, wk] - ref[:, wk]).abs() * ww).sum((-1, -2)) / (ww.sum((-1, -2)) * est.shape[2])
+        r_w = (ref[:, wk].abs() * ww).sum((-1, -2)) / (ww.sum((-1, -2)) * est.shape[2])
+        act = act.clone(); act[:, wk] = e_w / torch.maximum(r_w, tau * mlvl[:, 0])
     ina = torch.clamp(est.abs().mean((-1, -2)) / mlvl - delta, min=0)
     per = []
     for k in range(est.shape[1]):
@@ -487,10 +572,14 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     names = list(LAYOUTS[cfg.layout])
     m = build_model(names).to(device)
     seg = float(m.segment)
-    data = StemData(W / 'stems' / 'train', seg, cfg.remix, layout=cfg.layout, perc_boost=cfg.perc_boost, perc_gain_db=cfg.perc_gain_db)
+    data = StemData(W / 'stems' / 'train', seg, cfg.remix, layout=cfg.layout, perc_boost=cfg.perc_boost, perc_gain_db=cfg.perc_gain_db,
+                    aligned=cfg.aligned, no_noise_synth=cfg.no_noise_synth, onset_w=cfg.onset_w, kick_w=cfg.kick_w,
+                    busy_hats=cfg.busy_hats)
+    pk = names.index('perc') if 'perc' in names else None
+    dk = names.index('drums') if 'drums' in names else None
     val = StemData(W / 'stems' / 'validation', seg, 0.0, seed=123, layout=cfg.layout)
-    tag = '' if cfg.layout == '7' else '_' + cfg.layout
-    vx, vy = val.batch(16)
+    tag = ('' if cfg.layout == '7' else '_' + cfg.layout) + cfg.suffix
+    vx, vy = val.batch(16)[:2]
     opt = torch.optim.Adam(m.parameters(), lr=cfg.lr)
     scaler = torch.amp.GradScaler('cuda', enabled=device == 'cuda')
     ck, step = W / f'stems_ckpt{tag}.pt', 0
@@ -514,14 +603,23 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
         if step % 100 == 0:
             pres_n, pres_on = 0, np.zeros(len(names))
         for _ in range(cfg.accum):
-            x, y = data.batch(cfg.batch)
-            x, y = torch.tensor(x, device=device), torch.tensor(y, device=device)
+            x, y, wt, is_pair = data.batch(cfg.batch, cfg.p_pair)
+            x, y, wt = torch.tensor(x, device=device), torch.tensor(y, device=device), torch.tensor(wt, device=device)
             with torch.autocast(device_type='cuda', dtype=torch.float16, enabled=device == 'cuda'):
                 est = m(x)
             ef = est.float()
             pres_on += _present(y, x).float().sum(0).cpu().numpy(); pres_n += y.shape[0]
             cons = (ef.sum(1) - x).abs().mean() / (x.abs().mean() + 1e-6)     # the stems must add up to the mix
-            loss = stem_loss(ef, y, x) + cfg.spec_w * spec_loss(ef, y, x) + cfg.cons_w * cons
+            weighted = (cfg.onset_w or cfg.kick_w) and pk is not None
+            loss = stem_loss(ef, y, x, w=wt if weighted else None, wk=pk) + cfg.spec_w * spec_loss(ef, y, x) + cfg.cons_w * cons
+            if is_pair and cfg.pair_w and pk is not None:
+                # f_p(x1) - f_p(x0) ~ the added percussion; f_d(x1) - f_d(x0) ~ 0 (adding a shaker must not move hats)
+                e1, e0, y1 = ef[0::2], ef[1::2], y[0::2]
+                lvl = y1[:, pk].abs().mean() + 0.02 * x[0::2].abs().mean()
+                pl = ((e1[:, pk] - e0[:, pk]) - y1[:, pk]).abs().mean() / lvl
+                if dk is not None:
+                    pl = pl + (e1[:, dk] - e0[:, dk]).abs().mean() / (y1[:, dk].abs().mean() + 1e-6)
+                loss = loss + cfg.pair_w * pl
             scaler.scale(loss / cfg.accum).backward()
         scaler.unscale_(opt)
         if step % 100 == 99:                           # gradient reaching each stem's output layer (after unscaling)
