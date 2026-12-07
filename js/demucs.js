@@ -13,47 +13,67 @@ export const SEPARATOR_VERSION = 'lean-6 + bmy-1';
 // ---- BMY research splitter (2026-12-07): drums / perc / other, research prototype (fine-tuned from pretrained Demucs,
 // scientific-use weights: personal testing only, never shipped). Same inputs / outputs as the htdemucs pieces above.
 // The model file is NOT on the server: Matt loads it once from Files; it is kept in this device's cache storage.
-const BMY_KEY = new URL('local/bmy_splitter.onnx', location.href).href;
+// 2026-12-08: in one piece (174 MB) Safari killed the page on the iPad's graphics processor, so the model now comes split
+// into ~20 pieces (one .bmysplit file: 8-byte header length, JSON manifest, pieces) and runs piece by piece like Demucs.
+const BMY_BASE = new URL('local/bmy/', location.href).href;
 let bmy = null;
 export async function bmySepAvailable() {
-  try { const c = await caches.open(CACHE); return !!(await c.match(BMY_KEY)); } catch (e) { return false; }
+  try { const c = await caches.open(CACHE); return !!(await c.match(BMY_BASE + 'manifest.json')); } catch (e) { return false; }
 }
-export async function saveBmySep(file) {
+/** file: a .bmysplit package. Unpacks its pieces into the cache. -> manifest */
+export async function saveBmySep(file, onStatus = () => {}) {
+  const head = new DataView(await file.slice(0, 8).arrayBuffer());
+  const n = Number(head.getBigUint64(0, true));
+  if (!(n > 10 && n < 1e6)) throw new Error('not a BMY splitter package (.bmysplit)');
+  const man = JSON.parse(new TextDecoder().decode(await file.slice(8, 8 + n).arrayBuffer()));
+  if (man.format !== 'bmy-split-1') throw new Error('unknown package format ' + man.format);
   const c = await caches.open(CACHE);
-  await c.put(BMY_KEY, new Response(file, { headers: { 'content-type': 'application/octet-stream' } }));
-  if (bmy) { try { await bmy.session.release(); } catch (e) {} bmy = null; }
+  let off = 8 + n;
+  for (let i = 0; i < man.pieces.length; i++) {
+    const p = man.pieces[i];
+    onStatus(`Storing BMY splitter, part ${i + 1} of ${man.pieces.length}…`, i / man.pieces.length);
+    await c.put(BMY_BASE + p.file, new Response(file.slice(off, off + p.size), { headers: { 'content-type': 'application/octet-stream' } }));
+    off += p.size;
+  }
+  await c.put(BMY_BASE + 'manifest.json', new Response(JSON.stringify(man), { headers: { 'content-type': 'application/json' } }));
+  try { await c.delete(new URL('local/bmy_splitter.onnx', location.href).href); } catch (e) {}    // the old one-piece file
+  await releaseBmy();
+  return man;
 }
-/** -> backend name ('WebGPU' / 'CPU (WebAssembly)') */
-export async function loadBmySep(ort, onStatus = () => {}) {
-  if (bmy) return bmy.backend;
-  dw = dw || await import('https://cdn.jsdelivr.net/npm/demucs-web@1.0.2/src/processor.js');
-  onStatus('Loading BMY research splitter…', 0.1, 'loading bmy splitter');
-  const c = await caches.open(CACHE); const hit = await c.match(BMY_KEY);
-  if (!hit) throw new Error('The BMY research splitter is not on this device: choose it again in Separator.');
-  let bytes = new Uint8Array(await hit.arrayBuffer());
-  const base = { graphOptimizationLevel: 'all', preferredOutputLocation: 'cpu' };
-  let session = null, backend = '';
+async function releaseBmy() {
+  if (bmy) for (const p of bmy.pieces) if (p.session) { try { await p.session.release(); } catch (e) {} }
+  bmy = null;
+}
+/** -> backend name. lean: one piece in memory at a time (as for Demucs on phones). */
+export async function loadBmySep(ort, onStatus = () => {}, { lean = false } = {}) {
   let cpuOnly = /[?&]sepwasm\b/.test(location.search);
   try { cpuOnly = cpuOnly || localStorage.getItem('bmyGLSepCpu') === '1'; } catch (e) {}
-  if ('gpu' in navigator && !cpuOnly) {
-    try { session = await ort.InferenceSession.create(bytes, { ...base, executionProviders: ['webgpu'] }); backend = 'WebGPU'; } catch (e) { session = null; }
+  const gpu = 'gpu' in navigator && !cpuOnly;
+  if (bmy && bmy.lean === lean && bmy.gpu === gpu) return bmy.backend;
+  await releaseBmy();
+  dw = dw || await import('https://cdn.jsdelivr.net/npm/demucs-web@1.0.2/src/processor.js');
+  const c = await caches.open(CACHE); const mh = await c.match(BMY_BASE + 'manifest.json');
+  if (!mh) throw new Error('The BMY research splitter is not on this device: choose “Load BMY model…” in the Separator menu.');
+  const man = await mh.json();
+  const n = man.pieces.length, pieces = [], lastUse = {};
+  man.pieces.forEach((p, i) => p.inputs.forEach(k => { lastUse[k] = i; }));
+  const opts = final => gpu
+    ? { executionProviders: [{ name: 'webgpu', ...(lean ? LEAN_GPU : {}) }], graphOptimizationLevel: 'all', preferredOutputLocation: final || lean ? 'cpu' : 'gpu-buffer' }
+    : { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+  for (let i = 0; i < n; i++) {
+    const p = man.pieces[i];
+    const final = p.outputs.includes(man.outputs.freq) || p.outputs.includes(man.outputs.time);
+    onStatus(`${lean ? 'Checking' : 'Loading'} BMY splitter, part ${i + 1} of ${n}…`, i / n, `loading bmy part ${i + 1}`);
+    const url = BMY_BASE + p.file;
+    if (lean) { pieces.push({ url, inputs: p.inputs, final, i, opts: opts(final) }); continue; }
+    const hit = await c.match(url); if (!hit) throw new Error('BMY splitter part missing: load the model again');
+    const session = await ort.InferenceSession.create(new Uint8Array(await hit.arrayBuffer()), opts(final));
+    pieces.push({ session, inputs: p.inputs, final, i });
+    await sleep(5);
   }
-  if (!session) { session = await ort.InferenceSession.create(bytes, { ...base, executionProviders: ['wasm'] }); backend = 'CPU (WebAssembly)'; }
-  bytes = null;
-  bmy = { session, backend };
-  return backend;
-}
-/** one model run; if the graphics processor fails (out of memory, lost device), retry once on the CPU for good */
-async function bmyRun(ort, feeds) {
-  try { return await bmy.session.run(feeds); }
-  catch (e) {
-    if (bmy.backend !== 'WebGPU') throw e;
-    try { await bmy.session.release(); } catch (e2) {}
-    const c = await caches.open(CACHE); const hit = await c.match(BMY_KEY);
-    const session = await ort.InferenceSession.create(new Uint8Array(await hit.arrayBuffer()), { graphOptimizationLevel: 'all', executionProviders: ['wasm'] });
-    bmy = { session, backend: 'CPU (WebAssembly; WebGPU failed: ' + String(e.message || e).slice(0, 80) + ')' };
-    return await bmy.session.run(feeds);
-  }
+  bmy = { pieces, lastUse, freq: man.outputs.freq, time: man.outputs.time, lean, gpu, sources: 3,
+          backend: (gpu ? 'WebGPU' : 'CPU (WebAssembly)') + `, ${n} parts${lean ? ', one at a time' : ''}` };
+  return bmy.backend;
 }
 export const bmyBackend = () => bmy && bmy.backend;
 let dw = null, model = null;
@@ -105,8 +125,7 @@ export async function loadDemucs(ort, onStatus = () => {}, { lean = false } = {}
   return model;
 }
 
-async function runSegment(ort, input, onPart = () => {}) {
-  const m = model;
+async function runSegment(ort, input, onPart = () => {}, m = model) {
   const env = {
     mix: new ort.Tensor('float32', input.waveform, [1, 2, TS]),
     mag: new ort.Tensor('float32', input.magSpec, [1, 4, BINS, FRAMES])
@@ -118,7 +137,7 @@ async function runSegment(ort, input, onPart = () => {}) {
     onPart(i + 1, m.pieces.length);
     if (m.lean) {
       let bytes = await cachedBytes(p.url);
-      const session = await ort.InferenceSession.create(bytes, sessOpts(p.i, p.final, true)); bytes = null;
+      const session = await ort.InferenceSession.create(bytes, p.opts || sessOpts(p.i, p.final, true)); bytes = null;
       Object.assign(env, await session.run(feeds));
       if (dev) { try { await dev.queue.onSubmittedWorkDone(); } catch (e) {} }
       try { await session.release(); } catch (e) {}
@@ -143,17 +162,15 @@ export async function separateDrums(ort, L, R, onProg = () => {}, onPart = () =>
     sl.set(L.subarray(start, start + segLen)); sr.set(R.subarray(start, start + segLen));
     let r, drums;
     if (kind === 'bmy') {
-      onPart(seg + 1, nSeg, 0, 1);
-      const inp = dw.prepareModelInput(sl, sr);
-      const out = await bmyRun(ort, { mix: new ort.Tensor('float32', inp.waveform, [1, 2, TS]), mag: new ort.Tensor('float32', inp.magSpec, [1, 4, BINS, FRAMES]) });
-      const f = out.freq.data, tm = out.time.data, F1 = 4 * BINS * FRAMES, T1 = 2 * TS;
+      onPart(seg + 1, nSeg, 0, bmy.pieces.length);
+      const o = await runSegment(ort, dw.prepareModelInput(sl, sr), (i, n) => onPart(seg + 1, nSeg, i, n), bmy);
+      const f = o.freq, tm = o.time, F1 = 4 * BINS * FRAMES, T1 = 2 * TS;
       const fs = new Float32Array(4 * F1);                                    // tracks 0 (drums) + 1 (perc), in a 4-track buffer
       for (let i = 0; i < F1; i++) fs[i] = f[i] + f[F1 + i];
       const ts = new Float32Array(T1);
       for (let i = 0; i < T1; i++) ts[i] = tm[i] + tm[T1 + i];
       r = { time: ts, dims: [1, 1, 2, TS] };
       drums = dw.standaloneIspec(dw.standaloneMask(fs)[0], TS);
-      onPart(seg + 1, nSeg, 1, 1);
     } else {
       onPart(seg + 1, nSeg, 0, model.pieces.length);                          // 'part 0' = preparing the input
       r = await runSegment(ort, dw.prepareModelInput(sl, sr), (i, n) => onPart(seg + 1, nSeg, i, n));

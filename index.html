@@ -313,7 +313,7 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
       <button id="clearMarks">Clear marks</button>
       <select id="sepSel" aria-label="Separator" title="Which model pulls the drums out of the song. BMY research: our own drums + percussion splitter (personal testing only), loaded once from Files"><option value="demucs">Demucs</option><option value="bmy">BMY research</option><option value="load">Load BMY model…</option></select>
       <input id="sepFile" type="file" class="hidden" aria-label="BMY research splitter model file">
-      <button id="sepLoad" class="hidden" title="Choose bmy_splitter_v4c.onnx in Files">Choose model file…</button>
+      <button id="sepLoad" class="hidden" title="Choose bmy_splitter_v4c.bmysplit in Files">Choose model file…</button>
       <button id="extract" class="primary" disabled>Extract drums</button>
       <button id="clearStem" disabled title="Remove this song's drum stem (the patterns stay). Extract then makes a new one with the current Separator.">Clear stem</button>
       <span id="stemLabel" class="label" title="The model that made this song's drum stem"></span>
@@ -361,6 +361,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     <button data-tab="perform" aria-selected="false"><b>●</b>Perform</button>
   </nav>
 </div>
-<script type="module" src="js/app.js?b=20261208b"></script>
+<script type="module" src="js/app.js?b=20261208c"></script>
 </body>
 </html>
