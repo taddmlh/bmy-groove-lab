@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208d';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208d';
-import { detectGrid, barTimes } from './beats.js?b=20261208d';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208d';
-import { buildBank, bankFileName } from './bank.js?b=20261208d';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208d';
-import { oafHits, loadOaf } from './oaf.js?b=20261208d';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208d';
-import { denoise } from './denoise.js?b=20261208d';
-import { playability } from './playable.js?b=20261208d';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208d';
-import { percussionRoles, percParts } from './roles.js?b=20261208d';
-import { laneIcon } from './glyphs.js?b=20261208d';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208d';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208d';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208d';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208e';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208e';
+import { detectGrid, barTimes } from './beats.js?b=20261208e';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208e';
+import { buildBank, bankFileName } from './bank.js?b=20261208e';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208e';
+import { oafHits, loadOaf } from './oaf.js?b=20261208e';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208e';
+import { denoise } from './denoise.js?b=20261208e';
+import { playability } from './playable.js?b=20261208e';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208e';
+import { percussionRoles, percParts } from './roles.js?b=20261208e';
+import { laneIcon } from './glyphs.js?b=20261208e';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208e';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208e';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208e';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -431,14 +431,37 @@ function updateButtons() {
   $('stemLabel').textContent = !S.perf && S.extracted && S.extracted.length && S.stemSep ? 'Stem: ' + S.stemSep : '';
 }
 const SEP_NAME = { demucs: 'Demucs', bmy: 'BMY research v4_c' };
+// each separator keeps its own stem for a song (Matt, 2026-12-08): Demucs under the song key (as before), BMY under key|bmy.
+// A BMY stem made before this (stored under the song key, labelled BMY…) counts as the BMY one.
+const stemKey = sep => S.perf || sep !== 'bmy' ? S.key : S.key + '|bmy';
+async function readStemSlot(sep) {
+  if (S.perf) return getStems(S.key).catch(() => null);
+  const has = r => r && r.regions && r.regions.length;
+  const own = await getStems(stemKey(sep)).catch(() => null);
+  if (sep === 'bmy') { if (has(own)) return own; const old = await getStems(S.key).catch(() => null); return has(old) && /^BMY/.test(old.sep || '') ? old : null; }
+  return has(own) && !/^BMY/.test(own.sep || '') ? own : null;
+}
+function applyStems(stems, sep) {      // make this stem the one shown, played and transcribed
+  S.drumBuf = null; S.drumMono = null; S.extracted = [];
+  S.stemSep = stems && stems.regions && stems.regions.length ? (stems.sep || SEP_NAME[sep]) : null;   // stems from before 2026-12-07 are all Demucs
+  if (!S.stemSep) return;
+  S.drumBuf = audioCtx().createBuffer(2, S.mixBuf.length, SR); S.drumMono = new Float32Array(S.mixBuf.length);
+  for (const r of stems.regions) {
+    const s0 = Math.floor(r.a * SR);
+    S.drumBuf.getChannelData(0).set(r.L.subarray(0, S.mixBuf.length - s0), s0);
+    S.drumBuf.getChannelData(1).set(r.R.subarray(0, S.mixBuf.length - s0), s0);
+    for (let i = 0; i < r.L.length && s0 + i < S.drumMono.length; i++) S.drumMono[s0 + i] = 0.5 * (r.L[i] + r.R[i]);
+    S.extracted.push([r.a, r.b]);
+  }
+}
 // remove the song's drum stem (kept patterns and marked bars stay); the next Extract separates again (Matt, 2026-12-07)
 $('clearStem').onclick = async () => {
   if (busy || !S.extracted || !S.extracted.length || S.perf) return;
-  if (!confirm('Remove this song’s drum stem?\n\nThe marked bars and patterns stay. Extract then makes a new stem with the current Separator (' + (separator() === 'bmy' ? 'BMY research' : 'Demucs') + ').')) return;
+  if (!confirm('Remove this song’s drum stem?\n\nThe marked bars and patterns stay. Only the ' + (separator() === 'bmy' ? 'BMY research' : 'Demucs') + ' stem is removed; a stem kept from the other separator stays. Extract then makes a new one.')) return;
   stopPlay();
   S.drumBuf = null; S.drumMono = null; S.extracted = []; S.flux = []; S.stemSep = null;
-  try { await putStems({ key: S.key, regions: [] }); } catch (e) {}
-  log('Drum stem cleared'); status('Drum stem removed. Tap Extract drums to make a new one.');
+  try { await putStems({ key: stemKey(separator()), regions: [] }); if (separator() === 'bmy') { const o = await getStems(S.key).catch(() => null); if (o && /^BMY/.test(o.sep || '')) await putStems({ key: S.key, regions: [] }); } } catch (e) {}
+  log('Drum stem cleared (' + SEP_NAME[separator()] + ')'); status('Drum stem removed. Tap Extract drums to make a new one.');
   updateButtons(); redraw(); saveNow();
 };
 
@@ -563,8 +586,7 @@ async function restoreState(st) {
   S.tab = S.patterns.has(st.tab) || S.marks.includes(st.tab) ? st.tab : (S.marks[0] ?? null);
   S.sel = st.sel || null; if (st.view) S.view = { ...st.view };
   if (st.bankName) $('bankName').value = st.bankName;
-  const stems = await getStems(S.key).catch(() => null);
-  S.stemSep = stems && stems.regions && stems.regions.length ? (stems.sep || 'Demucs') : null;   // stems from before 2026-12-07 are all Demucs
+  const stems = await readStemSlot(separator());
   if (S.perf) {                     // Perform song: the recording is the drums; layers' audio kept separately for Undo layer
     S.drumBuf = S.mixBuf; S.drumMono = S.mixMono; S.extracted = [[0, S.dur]];
     if (stems && stems.perfTakes) {
@@ -572,16 +594,7 @@ async function restoreState(st) {
       P.takes.forEach(t => { t.audio = byId.get(t.id) || null; });
       P.base = stems.perfBase || (P.takes.every(t => t.audio) ? null : P.base);
     }
-  } else if (stems && stems.regions && stems.regions.length) {
-    S.drumBuf = audioCtx().createBuffer(2, S.mixBuf.length, SR); S.drumMono = new Float32Array(S.mixBuf.length);
-    for (const r of stems.regions) {
-      const s0 = Math.floor(r.a * SR);
-      S.drumBuf.getChannelData(0).set(r.L.subarray(0, S.mixBuf.length - s0), s0);
-      S.drumBuf.getChannelData(1).set(r.R.subarray(0, S.mixBuf.length - s0), s0);
-      for (let i = 0; i < r.L.length && s0 + i < S.drumMono.length; i++) S.drumMono[s0 + i] = 0.5 * (r.L[i] + r.R[i]);
-      S.extracted.push([r.a, r.b]);
-    }
-  }
+  } else applyStems(stems, separator());
 }
 let saveTimer = 0;
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 1200); }
@@ -596,7 +609,7 @@ async function saveStems() {
   if (!S.key || !S.drumBuf) return;
   const L = S.drumBuf.getChannelData(0), R = S.drumBuf.getChannelData(1);
   const regions = S.extracted.map(([a, b]) => { const s0 = Math.floor(a * SR), s1 = Math.min(L.length, Math.floor(b * SR)); return { a, b, L: L.slice(s0, s1), R: R.slice(s0, s1) }; });
-  try { await putStems({ key: S.key, regions, sep: S.stemSep || null }); } catch (e) { log('Could not keep the drum stems: ' + e.message); }
+  try { await putStems({ key: stemKey(separator()), regions, sep: S.stemSep || null }); } catch (e) { log('Could not keep the drum stems: ' + e.message); }
 }
 
 // ---------------------------------------------------------------- Recent songs
@@ -913,7 +926,7 @@ $('extract').onclick = async () => {
         if (!skipSep) { log(`Separated ${a.toFixed(1)}–${b.toFixed(1)} s in ${((performance.now() - t) / 1000).toFixed(1)} s${sepKind === 'bmy' ? ' (BMY research, ' + bmyBackend() + ')' : ''}`); try { localStorage.removeItem('bmyGLSepFail'); localStorage.removeItem('bmyGLSepTry'); } catch (e) {} }
         S.drumBuf.getChannelData(0).set(d.left, s0); S.drumBuf.getChannelData(1).set(d.right, s0);
         for (let i = 0; i < d.left.length; i++) S.drumMono[s0 + i] = 0.5 * (d.left[i] + d.right[i]);
-        if (!skipSep) { const nm = SEP_NAME[sepKind]; S.stemSep = S.extracted.length && S.stemSep && S.stemSep !== nm ? 'mixed (' + S.stemSep + ' + ' + nm + ')' : nm; }
+        if (!skipSep) S.stemSep = S.stemSep && /^mixed/.test(S.stemSep) ? S.stemSep : SEP_NAME[sepKind];
         else S.stemSep = S.stemSep || 'none (full mix)';
         S.extracted = mergeRegions(S.extracted.concat([[a, b]])); done += b - a;   // overlapping regions merged (old ±1 s + new ±1 bar)
         redraw();
@@ -2078,7 +2091,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-08d';
+const BUILD = '2026-12-08e';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
@@ -2147,12 +2160,17 @@ try {
     log('BMY splitter stopped the app on the graphics processor last time: it runs on the CPU from now on (slower, but fits)');
   } else if (localStorage.getItem('bmyGLSepCpu') === '1') log('BMY splitter: CPU (it ran out of memory on the graphics processor before)');
 } catch (e) {}
-function sepChanged(name) {
+async function sepChanged(name) {
   log('Separator: ' + name);
-  if (S.extracted && S.extracted.length && !busy) {          // separate the marked bars again with the new separator
-    S.extracted = []; S.flux = [];
-    status(`Separating again with ${name}…`); $('extract').click();
-  } else status(`Separator: ${name}. It's used the next time you Extract.`);
+  if (!S.key || S.perf || busy) { status(`Separator: ${name}. It's used the next time you Extract.`); return; }
+  const had = S.extracted && S.extracted.length;
+  stopPlay();
+  applyStems(await readStemSlot(separator()), separator()); S.flux = [];
+  const need = S.marks.filter(i => !covered(i)).length;
+  log(S.stemSep ? `Using the kept ${S.stemSep} stem` + (need ? `; ${need} marked bar${need > 1 ? 's' : ''} still to separate` : '') : `No ${name} stem kept for this song yet`);
+  updateButtons(); redraw();
+  if (had && S.marks.length) { status(need ? `Separating with ${name}…` : `Transcribing from the kept ${S.stemSep} stem…`); $('extract').click(); }
+  else status(S.stemSep ? `Switched to the kept ${S.stemSep} stem.` : `Separator: ${name}. It's used the next time you Extract.`);
 }
 $('sepSel').onchange = () => {
   const v = $('sepSel').value;

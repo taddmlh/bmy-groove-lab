@@ -35,6 +35,7 @@ export async function listSongs() {
 }
 export async function deleteSong(key) {
   for (const s of ['songs', 'files', 'stems']) await tx(s, 'readwrite', st => st.delete(key));
+  await tx('stems', 'readwrite', st => st.delete(key + '|bmy'));   // the BMY research stem, kept separately
 }
 export async function askPersist() {
   try { if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist(); } catch (e) {}
