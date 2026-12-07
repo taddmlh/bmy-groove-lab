@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208g';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208g';
-import { detectGrid, barTimes } from './beats.js?b=20261208g';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208g';
-import { buildBank, bankFileName } from './bank.js?b=20261208g';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208g';
-import { oafHits, loadOaf } from './oaf.js?b=20261208g';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208g';
-import { denoise } from './denoise.js?b=20261208g';
-import { playability } from './playable.js?b=20261208g';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208g';
-import { percussionRoles, percParts } from './roles.js?b=20261208g';
-import { laneIcon } from './glyphs.js?b=20261208g';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208g';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208g';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208g';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208h';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208h';
+import { detectGrid, barTimes } from './beats.js?b=20261208h';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208h';
+import { buildBank, bankFileName } from './bank.js?b=20261208h';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208h';
+import { oafHits, loadOaf } from './oaf.js?b=20261208h';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208h';
+import { denoise } from './denoise.js?b=20261208h';
+import { playability } from './playable.js?b=20261208h';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208h';
+import { percussionRoles, percParts } from './roles.js?b=20261208h';
+import { laneIcon } from './glyphs.js?b=20261208h';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208h';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208h';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208h';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -428,6 +428,7 @@ function updateButtons() {
   $('export').disabled = $('exportFile').disabled = !S.marks.some(i => S.patterns.has(i)) || busy;
   $('undo').disabled = !S.undo.length;
   $('clearStem').disabled = busy || !!S.perf || !(S.extracted && S.extracted.length);
+  for (const sep of STEM_SEPS) { const b = $('trans' + STEM_ROW[sep]); b.classList.toggle('on', separator() === sep); b.disabled = busy || !!S.perf; }
   $('stemLabel').textContent = !S.perf && S.extracted && S.extracted.length && S.stemSep ? 'Stem: ' + S.stemSep : '';
 }
 const SEP_NAME = { demucs: 'Demucs', bmy: 'BMY research v4_c' };
@@ -575,7 +576,7 @@ async function openSong({ key, name, bytes, type, buf }) {
     status('Decoding the song…', 0.02); crumb('decoding ' + name);
     if (!buf) buf = await audioCtx().decodeAudioData(bytes.slice(0));
     S.locked = false;
-    Object.assign(S, { key, name, dur: buf.duration, mixBuf: buf, drumBuf: null, stems: {}, stemsRead: {}, drumMono: null, extracted: [], stemSep: null,
+    Object.assign(S, { key, name, dur: buf.duration, mixBuf: buf, drumBuf: null, stems: {}, stemsRead: {}, trans: {}, transSep: null, drumMono: null, extracted: [], stemSep: null,
       perf: null, hits: [], flux: [], patterns: new Map(), marks: [], tab: null, undo: [], sel: null, playhead: 0, ovPeaks: null, swing: { type: 'Off', depth: 0 } });
     S.mixMono = toMono(buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null);
     $('songTitle').textContent = S.name; $('bankName').value = S.name;
@@ -609,15 +610,33 @@ async function openSong({ key, name, bytes, type, buf }) {
 }
 
 // ---------------------------------------------------------------- song memory
+// one transcription per stem (Matt, 2026-12-08): the active one lives in S.hits / S.flux / S.patterns / S.swing / S.tab,
+// the other stem's is kept in S.trans[sep] and swapped in when the Separator (Patterns from A / B) changes
+const serHits = hits => hits.map(h => ({ time: h.time, cls: h.cls, strength: h.strength, levelDb: h.levelDb, decay: h.decay, pitch: h.pitch, ...(h.fixedLane ? { lane: h.lane, fixedLane: true } : {}) }));
+const serFlux = flux => (flux || []).map(r => ({ a: r.a, b: r.b, f0: r.f0, frames: r.frames, data: Array.from(r.data, v => Math.round(v * 100) / 100) }));
+const serPats = pats => [...pats.entries()].map(([i, p]) => [i, { cells: p.cells, hatUseAlt: p.hatUseAlt, snareUseAlt: p.snareUseAlt, notes: p.notes || [], edited: !!p.edited }]);
+const serTrans = t => ({ hits: serHits(t.hits), flux: serFlux(t.flux), patterns: serPats(t.patterns), swing: { ...t.swing }, tab: t.tab });
+const deserTrans = t => ({ hits: t.hits || [], flux: (t.flux || []).map(r => ({ ...r, data: Float32Array.from(r.data) })), patterns: new Map((t.patterns || []).filter(([i]) => i < S.bars.length)),
+  swing: t.swing || { type: 'Off', depth: 0 }, tab: t.tab ?? null });
+function swapTrans(from, to) {
+  S.trans = S.trans || {};
+  if (from && from !== to) S.trans[from] = { hits: S.hits, flux: S.flux, patterns: S.patterns, swing: S.swing, tab: S.tab };
+  const t = S.trans[to]; delete S.trans[to];
+  if (t) Object.assign(S, { hits: t.hits, flux: t.flux, patterns: t.patterns, swing: t.swing, tab: t.tab });
+  else Object.assign(S, { hits: [], flux: [], patterns: new Map(), tab: S.marks[0] ?? null });
+  S.transSep = to; S.undo = [];
+  return !!t;
+}
 function snapshot() {
   return {
+    transSep: S.transSep || separator(), trans: Object.fromEntries(Object.entries(S.trans || {}).filter(([k, t]) => t && k !== (S.transSep || separator())).map(([k, t]) => [k, serTrans(t)])),
     v: 1, grid: { ...S.grid }, locked: !!S.locked, marks: [...S.marks], tab: S.tab, swing: { ...S.swing }, oneShots: S.oneShots || {}, shotUser: S.shotUser || {}, teach: S.teach || {}, taught: S.taught || {},
     sel: S.sel && { ...S.sel }, view: { ...S.view }, mixer: S.mixer, bankName: $('bankName').value,
     extracted: S.extracted.map(r => [...r]),
-    hits: S.hits.map(h => ({ time: h.time, cls: h.cls, strength: h.strength, levelDb: h.levelDb, decay: h.decay, pitch: h.pitch, ...(h.fixedLane ? { lane: h.lane, fixedLane: true } : {}) })),
+    hits: serHits(S.hits),
     perf: S.perf || null,
-    flux: (S.flux || []).map(r => ({ a: r.a, b: r.b, f0: r.f0, frames: r.frames, data: Array.from(r.data, v => Math.round(v * 100) / 100) })),
-    patterns: [...S.patterns.entries()].map(([i, p]) => [i, { cells: p.cells, hatUseAlt: p.hatUseAlt, snareUseAlt: p.snareUseAlt, notes: p.notes || [], edited: !!p.edited }])
+    flux: serFlux(S.flux),
+    patterns: serPats(S.patterns)
   };
 }
 async function restoreState(st) {
@@ -643,7 +662,13 @@ async function restoreState(st) {
       P.takes.forEach(t => { t.audio = byId.get(t.id) || null; });
       P.base = stems.perfBase || (P.takes.every(t => t.audio) ? null : P.base);
     }
-  } else { applyStems(stems, separator()); ensureStems(); }
+  } else {
+    applyStems(stems, separator()); ensureStems();
+    // songs saved before 2026-12-08h: the saved transcription came from the stem they had
+    S.trans = Object.fromEntries(Object.entries(st.trans || {}).map(([k, t]) => [k, deserTrans(t)]));
+    S.transSep = st.transSep || (/^BMY/.test((await getStems(S.key).catch(() => null) || {}).sep || '') ? 'bmy' : 'demucs');
+    if (S.transSep !== separator()) swapTrans(S.transSep, separator());
+  }
 }
 let saveTimer = 0;
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 1200); }
@@ -2141,7 +2166,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-08g';
+const BUILD = '2026-12-08h';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
@@ -2218,13 +2243,23 @@ async function sepChanged(name) {
   syncActive();
   const sep = separator(); S.stems = S.stems || {}; S.stemsRead = S.stemsRead || {};
   if (!S.stemsRead[sep]) { S.stems[sep] = buildStem(await readStemSlot(sep), sep); S.stemsRead[sep] = true; }
-  setActive(sep); S.flux = []; ensureStems();
+  setActive(sep); ensureStems();
+  const kept = swapTrans(S.transSep, sep);
   const need = S.marks.filter(i => !covered(i)).length;
+  if (kept && !need && S.marks.every(i => S.patterns.has(i))) {      // this stem's transcription is kept: just show it
+    log(`Patterns from ${STEM_ROW[sep]} (${S.stemSep}): kept transcription`);
+    status(`Showing the patterns transcribed from Drums ${STEM_ROW[sep]} (${S.stemSep}).`);
+    updateButtons(); renderTabs(); renderGrid(); redraw(); saveNow(); return;
+  }
   log(S.stemSep ? `Using the kept ${S.stemSep} stem` + (need ? `; ${need} marked bar${need > 1 ? 's' : ''} still to separate` : '') : `No ${name} stem kept for this song yet`);
   updateButtons(); redraw();
   if (had && S.marks.length) { status(need ? `Separating with ${name}…` : `Transcribing from the kept ${S.stemSep} stem…`); $('extract').click(); }
   else status(S.stemSep ? `Switched to the kept ${S.stemSep} stem.` : `Separator: ${name}. It's used the next time you Extract.`);
 }
+for (const sep of STEM_SEPS) $('trans' + STEM_ROW[sep]).onclick = () => {
+  if (busy || separator() === sep) return;
+  $('sepSel').value = sep; $('sepSel').onchange();
+};
 $('sepSel').onchange = () => {
   const v = $('sepSel').value;
   log(`Separator menu: ${v} (BMY model stored on this device: ${bmyStored ? 'yes' : 'no'})`);
