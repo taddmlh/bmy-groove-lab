@@ -6,7 +6,7 @@ sys.path.insert(0, '/home/claude/repo/training'); import bmy_stems as bs
 from einops import rearrange
 P = sys.argv[1]; OUT = sys.argv[2]
 c = torch.load(P, map_location='cpu', weights_only=False)
-m = bs.build_model(list(c['sources'])); m.load_state_dict(c['state']); m.eval()
+m = bs.load_splitter(P).eval()   # from-scratch files carry their width
 L = int(m.segment * m.samplerate)
 class Core(torch.nn.Module):
     def __init__(s, h): super().__init__(); s.h = h

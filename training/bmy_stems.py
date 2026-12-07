@@ -430,12 +430,33 @@ class StemData:
         return np.stack(xs), np.stack(ys), np.stack(ws), pair
 
 
-def build_model(sources=None):
-    """htdemucs with our sources; last layers start from the pretrained outputs: kit parts = drums / 6, a whole
+# htdemucs' architecture settings (Demucs 4.0.1 remote htdemucs.yaml / the checkpoint's own kwargs), written out so a
+# from-scratch model never loads, or even downloads, the pretrained weights (2026-12-08: shipping pilot).
+from fractions import Fraction
+HTDEMUCS_KW = dict(audio_channels=2, samplerate=44100, segment=Fraction(39, 5), channels=48, channels_time=None, growth=2,
+    nfft=4096, wiener_iters=0, end_iters=0, wiener_residual=False, cac=True, depth=4, rewrite=True, multi_freqs=[],
+    multi_freqs_depth=3, freq_emb=0.2, emb_scale=10, emb_smooth=True, kernel_size=8, stride=4, time_stride=2, context=1,
+    context_enc=0, norm_starts=4, norm_groups=4, dconv_mode=3, dconv_depth=2, dconv_comp=8, dconv_init=1e-3,
+    bottom_channels=512, t_layers=5, t_hidden_scale=4.0, t_heads=8, t_dropout=0.02, t_layer_scale=True, t_gelu=True,
+    t_emb='sin', t_max_positions=10000, t_max_period=10000.0, t_weight_pos_embed=1.0, t_cape_mean_normalize=True,
+    t_cape_augment=True, t_cape_glob_loc_scale=[5000.0, 1.0, 1.4], t_sin_random_shift=0, t_norm_in=True,
+    t_norm_in_group=False, t_group_norm=False, t_norm_first=True, t_norm_out=True, t_weight_decay=0.0, t_lr=None,
+    t_sparse_self_attn=False, t_sparse_cross_attn=False, t_mask_type='diag', t_mask_random_seed=42,
+    t_sparse_attn_window=400, t_global_window=100, t_sparsity=0.95, t_auto_sparsity=False, t_cross_first=False, rescale=0.1)
+
+
+def build_model(sources=None, scratch=False, channels=48, bottom=512, t_layers=5):
+    """scratch=True (shipping route): htdemucs' architecture, `channels` wide (48 = full size), RANDOM weights; the
+    pretrained checkpoint is never touched. Otherwise (research prototypes) htdemucs with our sources; last layers start from the pretrained outputs: kit parts = drums / 6, a whole
     'drums' = drums, other = bass + vocals + other, and in the 3-stem layout perc = (drums + old other) / 2 --
     plain Demucs puts much auxiliary percussion under "other" (Matt, 2026-12-05)."""
     sources = list(sources or STEMS)
     import torch
+    from demucs.htdemucs import HTDemucs
+    if scratch:
+        torch.manual_seed(0)
+        return HTDemucs(sources=sources, **{**HTDEMUCS_KW, 'channels': channels, 'bottom_channels': bottom, 't_layers': t_layers})
+    assert (channels, bottom, t_layers) == (48, 512, 5), 'a narrower model can only start from random weights'
     from demucs.pretrained import get_model
     from demucs.htdemucs import HTDemucs
     base = get_model('htdemucs').models[0]
@@ -480,6 +501,12 @@ class StemTrainConfig:
     layout: str = '7'                   # '7' stems, or '3' = drums / perc / other (percussion proof of concept)
     perc_boost: float = 0.0             # share of examples drawn from clips with percussion
     perc_gain_db: float = 0.0           # percussion level boost (curriculum)
+    scratch: bool = False               # 2026-12-08 shipping pilot: random init, no pretrained Demucs anywhere
+    channels: int = 48                  # model width (scratch only). Measured CPU forward per 7.8 s window (2026-12-08):
+    bottom: int = 512                   #   48/512/5 (htdemucs): 42 M params, 2.2 s; 32/384/5: 22.5 M, 1.4 s;
+    t_layers: int = 5                   #   32/384/3: 15.4 M, 1.1 s; 32/256/3: 9.3 M, 1.0 s (transformer width / depth)
+    warmup: int = 0                     # linear learning-rate warm-up steps (helps the transformer from scratch)
+    snap_every: int = 0                 # also keep bmy_stems_3<suffix>_s<step>.pt every N steps (learning curve)
     init: str = ''                      # warm start: a bmy_stems*.pt (2026-12-06: data v3 starts from the v2 model)
     # 2026-12-06 v4 ablations (independent review): each from the v2 model with a fresh optimiser
     suffix: str = ''                    # output / checkpoint name: bmy_stems_3<suffix>.pt
@@ -570,7 +597,8 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     if device == 'cuda':
         torch.cuda.empty_cache()
     names = list(LAYOUTS[cfg.layout])
-    m = build_model(names).to(device)
+    arch = dict(scratch=cfg.scratch, channels=cfg.channels, bottom=cfg.bottom, t_layers=cfg.t_layers)
+    m = build_model(names, **arch).to(device)
     seg = float(m.segment)
     data = StemData(W / 'stems' / 'train', seg, cfg.remix, layout=cfg.layout, perc_boost=cfg.perc_boost, perc_gain_db=cfg.perc_gain_db,
                     aligned=cfg.aligned, no_noise_synth=cfg.no_noise_synth, onset_w=cfg.onset_w, kick_w=cfg.kick_w,
@@ -584,7 +612,7 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     scaler = torch.amp.GradScaler('cuda', enabled=device == 'cuda')
     ck, step = W / f'stems_ckpt{tag}.pt', 0
     if cfg.restart and ck.exists():
-        ck.rename(W / f'stems_ckpt{tag}_old.pt'); log('restarting from the pretrained start; old checkpoint kept')
+        ck.rename(W / f'stems_ckpt{tag}_old.pt'); log('restarting from the start; old checkpoint kept')
     if ck.exists():
         c = torch.load(ck, map_location=device, weights_only=False)
         m.load_state_dict(c['model']); opt.load_state_dict(c['opt']); step = c['step']
@@ -592,8 +620,9 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
     elif cfg.init:
         c = torch.load(cfg.init, map_location=device, weights_only=False)
         assert list(c.get('sources', [])) == names, f'{cfg.init} has stems {c.get("sources")}, not {names}'
+        assert not cfg.scratch, 'a from-scratch run cannot warm start'
         m.load_state_dict(c['state']); log(f'warm start from {cfg.init}')
-    log(f'{len(data)} train clips, segment {seg:.1f} s, {sum(p.numel() for p in m.parameters()) / 1e6:.1f} M params')
+    log(('FROM SCRATCH (random init), ' if cfg.scratch else '') + f'width {cfg.channels}/{cfg.bottom}/{cfg.t_layers}, {len(data)} train clips, segment {seg:.1f} s, {sum(p.numel() for p in m.parameters()) / 1e6:.1f} M params')
     t0, run = time.time(), 0.0
     while step < cfg.steps:
         if time_limit_s and time.time() - t0 > time_limit_s:
@@ -632,6 +661,8 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
                     g2 += float(g[:, k * per:(k + 1) * per].float().pow(2).sum())
                 gh.append(math.sqrt(g2))
         gn = float(torch.nn.utils.clip_grad_norm_(m.parameters(), 5.0))
+        if cfg.warmup:
+            for g in opt.param_groups: g['lr'] = cfg.lr * min(1.0, (step + 1) / cfg.warmup)
         scaler.step(opt); scaler.update()
         step += 1; run = 0.98 * run + 0.02 * loss.item() if step > 1 else loss.item()
         if step % 100 == 0:
@@ -653,7 +684,9 @@ def train_stems(cfg, device='cuda', time_limit_s=None):
             log('validation SDR dB  ' + '  '.join(f'{n} {v:.1f}' for n, v in zip(names, s)))
         if step % cfg.ckpt_every == 0 or step == cfg.steps:
             torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), step=step), ck)
-    torch.save(dict(sources=names, state=m.state_dict()), W / f'bmy_stems{tag}.pt')
+        if cfg.snap_every and step % cfg.snap_every == 0:
+            torch.save(dict(sources=names, state=m.state_dict(), arch=arch, step=step), W / f'bmy_stems{tag}_s{step}.pt')
+    torch.save(dict(sources=names, state=m.state_dict(), arch=arch, step=step), W / f'bmy_stems{tag}.pt')
     log(f'saved {W / f"bmy_stems{tag}.pt"}')
 
 
@@ -708,16 +741,23 @@ def overfit_test(work, device='cuda', n=4, steps=200, start=None, layout='7'):
 _SPLIT = None
 
 
+def load_splitter(path):
+    """A saved bmy_stems*.pt -> model (from-scratch files carry their width in 'arch')."""
+    import torch
+    c = torch.load(path, map_location='cpu', weights_only=False)
+    a = c.get('arch', {})
+    m = build_model(c.get('sources', STEMS), **a)
+    m.load_state_dict(c['state'])
+    return m
+
+
 def split_song(y, model_path, device='cpu'):
     """Mono float32 song -> {stem: mono float32}, with the trained splitter."""
     global _SPLIT
     import torch
     from demucs.apply import apply_model
     if _SPLIT is None:
-        c = torch.load(model_path, map_location='cpu', weights_only=False)
-        m = build_model(c.get('sources', STEMS))
-        m.load_state_dict(c['state'])
-        _SPLIT = m.to(device).eval()
+        _SPLIT = load_splitter(model_path).to(device).eval()
     x = torch.tensor(np.stack([y, y]), dtype=torch.float32)[None].to(device)
     ref = x.mean(1); mean, std = ref.mean(), ref.std() + 1e-8
     with torch.no_grad():
