@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208a';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208a';
-import { detectGrid, barTimes } from './beats.js?b=20261208a';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208a';
-import { buildBank, bankFileName } from './bank.js?b=20261208a';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208a';
-import { oafHits, loadOaf } from './oaf.js?b=20261208a';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208a';
-import { denoise } from './denoise.js?b=20261208a';
-import { playability } from './playable.js?b=20261208a';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208a';
-import { percussionRoles, percParts } from './roles.js?b=20261208a';
-import { laneIcon } from './glyphs.js?b=20261208a';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208a';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208a';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208a';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208b';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208b';
+import { detectGrid, barTimes } from './beats.js?b=20261208b';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208b';
+import { buildBank, bankFileName } from './bank.js?b=20261208b';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208b';
+import { oafHits, loadOaf } from './oaf.js?b=20261208b';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208b';
+import { denoise } from './denoise.js?b=20261208b';
+import { playability } from './playable.js?b=20261208b';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208b';
+import { percussionRoles, percParts } from './roles.js?b=20261208b';
+import { laneIcon } from './glyphs.js?b=20261208b';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208b';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208b';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208b';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2078,7 +2078,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-08a';
+const BUILD = '2026-12-08b';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
@@ -2197,4 +2197,6 @@ async function useKit(p) {
 $('kitSel').onchange = () => { status('Loading the ' + $('kitSel').selectedOptions[0].textContent + ' kit…'); useKit(+$('kitSel').value).then(() => status(`Preview kit: ${$('kitSel').selectedOptions[0].textContent}. Tap a lane icon to hear a drum.`)); };
 useKit(kitPick);
 if (lastCrash) { log('LAST RUN STOPPED DURING: ' + lastCrash); status('The last run stopped during: ' + lastCrash + '. Open the Log for details.'); crumbDone(); }
+// a crash while separating with the BMY splitter (before the WebGPU marker existed): also move it to the CPU
+try { if (lastCrash && /^separating/.test(lastCrash) && separator() === 'bmy' && localStorage.getItem('bmyGLSepCpu') !== '1') { localStorage.setItem('bmyGLSepCpu', '1'); log('BMY splitter: the last separation stopped the app, so it runs on the CPU from now on'); } } catch (e) {}
 updateButtons(); showLock(); renderGrid(); redraw();
