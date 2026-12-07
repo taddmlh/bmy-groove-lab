@@ -8,7 +8,52 @@ const CPU_NODES = ['/ReduceMean', '/Sub', '/Pow', '/ReduceMean_1', '/Clip', '/Sq
 const TS = 343980, BINS = 2048, FRAMES = 336, STRIDE = Math.floor(TS * 0.75);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export const SEPARATOR_VERSION = 'lean-6';
+export const SEPARATOR_VERSION = 'lean-6 + bmy-1';
+
+// ---- BMY research splitter (2026-12-07): drums / perc / other, research prototype (fine-tuned from pretrained Demucs,
+// scientific-use weights: personal testing only, never shipped). Same inputs / outputs as the htdemucs pieces above.
+// The model file is NOT on the server: Matt loads it once from Files; it is kept in this device's cache storage.
+const BMY_KEY = new URL('local/bmy_splitter.onnx', location.href).href;
+let bmy = null;
+export async function bmySepAvailable() {
+  try { const c = await caches.open(CACHE); return !!(await c.match(BMY_KEY)); } catch (e) { return false; }
+}
+export async function saveBmySep(file) {
+  const c = await caches.open(CACHE);
+  await c.put(BMY_KEY, new Response(file, { headers: { 'content-type': 'application/octet-stream' } }));
+  if (bmy) { try { await bmy.session.release(); } catch (e) {} bmy = null; }
+}
+/** -> backend name ('WebGPU' / 'CPU (WebAssembly)') */
+export async function loadBmySep(ort, onStatus = () => {}) {
+  if (bmy) return bmy.backend;
+  dw = dw || await import('https://cdn.jsdelivr.net/npm/demucs-web@1.0.2/src/processor.js');
+  onStatus('Loading BMY research splitter…', 0.1, 'loading bmy splitter');
+  const c = await caches.open(CACHE); const hit = await c.match(BMY_KEY);
+  if (!hit) throw new Error('The BMY research splitter is not on this device: choose it again in Separator.');
+  let bytes = new Uint8Array(await hit.arrayBuffer());
+  const base = { graphOptimizationLevel: 'all', preferredOutputLocation: 'cpu' };
+  let session = null, backend = '';
+  if ('gpu' in navigator && !/[?&]sepwasm\b/.test(location.search)) {
+    try { session = await ort.InferenceSession.create(bytes, { ...base, executionProviders: ['webgpu'] }); backend = 'WebGPU'; } catch (e) { session = null; }
+  }
+  if (!session) { session = await ort.InferenceSession.create(bytes, { ...base, executionProviders: ['wasm'] }); backend = 'CPU (WebAssembly)'; }
+  bytes = null;
+  bmy = { session, backend };
+  return backend;
+}
+/** one model run; if the graphics processor fails (out of memory, lost device), retry once on the CPU for good */
+async function bmyRun(ort, feeds) {
+  try { return await bmy.session.run(feeds); }
+  catch (e) {
+    if (bmy.backend !== 'WebGPU') throw e;
+    try { await bmy.session.release(); } catch (e2) {}
+    const c = await caches.open(CACHE); const hit = await c.match(BMY_KEY);
+    const session = await ort.InferenceSession.create(new Uint8Array(await hit.arrayBuffer()), { graphOptimizationLevel: 'all', executionProviders: ['wasm'] });
+    bmy = { session, backend: 'CPU (WebAssembly; WebGPU failed: ' + String(e.message || e).slice(0, 80) + ')' };
+    return await bmy.session.run(feeds);
+  }
+}
+export const bmyBackend = () => bmy && bmy.backend;
 let dw = null, model = null;
 
 // lean: no buffer pooling, so graphics memory freed by one part is really given back before the next part
@@ -83,8 +128,9 @@ async function runSegment(ort, input, onPart = () => {}) {
   return { freq: env[m.freq].data, time: env[m.time].data, dims: env[m.time].dims };
 }
 
-/** Drums only. L, R: Float32Array at 44.1 kHz. onProg(fraction). Returns {left, right}. */
-export async function separateDrums(ort, L, R, onProg = () => {}, onPart = () => {}) {
+/** Drums only. L, R: Float32Array at 44.1 kHz. onProg(fraction). Returns {left, right}.
+ *  kind 'bmy': the BMY research splitter; the returned stem is its drums + percussion stems added together. */
+export async function separateDrums(ort, L, R, onProg = () => {}, onPart = () => {}, kind = 'demucs') {
   const total = L.length;
   const nSeg = Math.ceil(Math.max(0, total - TS) / STRIDE) + 1;
   const left = new Float32Array(total), right = new Float32Array(total), w = new Float32Array(total);
@@ -93,10 +139,25 @@ export async function separateDrums(ort, L, R, onProg = () => {}, onPart = () =>
     const segLen = Math.min(TS, total - start);
     const sl = new Float32Array(TS), sr = new Float32Array(TS);
     sl.set(L.subarray(start, start + segLen)); sr.set(R.subarray(start, start + segLen));
-    onPart(seg + 1, nSeg, 0, model.pieces.length);                          // 'part 0' = preparing the input
-    const r = await runSegment(ort, dw.prepareModelInput(sl, sr), (i, n) => onPart(seg + 1, nSeg, i, n));
-    const drums = dw.standaloneIspec(dw.standaloneMask(r.freq)[0], TS);   // track 0 = drums
-    const ns = r.dims[3];
+    let r, drums;
+    if (kind === 'bmy') {
+      onPart(seg + 1, nSeg, 0, 1);
+      const inp = dw.prepareModelInput(sl, sr);
+      const out = await bmyRun(ort, { mix: new ort.Tensor('float32', inp.waveform, [1, 2, TS]), mag: new ort.Tensor('float32', inp.magSpec, [1, 4, BINS, FRAMES]) });
+      const f = out.freq.data, tm = out.time.data, F1 = 4 * BINS * FRAMES, T1 = 2 * TS;
+      const fs = new Float32Array(4 * F1);                                    // tracks 0 (drums) + 1 (perc), in a 4-track buffer
+      for (let i = 0; i < F1; i++) fs[i] = f[i] + f[F1 + i];
+      const ts = new Float32Array(T1);
+      for (let i = 0; i < T1; i++) ts[i] = tm[i] + tm[T1 + i];
+      r = { time: ts, dims: [1, 1, 2, TS] };
+      drums = dw.standaloneIspec(dw.standaloneMask(fs)[0], TS);
+      onPart(seg + 1, nSeg, 1, 1);
+    } else {
+      onPart(seg + 1, nSeg, 0, model.pieces.length);                          // 'part 0' = preparing the input
+      r = await runSegment(ort, dw.prepareModelInput(sl, sr), (i, n) => onPart(seg + 1, nSeg, i, n));
+      drums = dw.standaloneIspec(dw.standaloneMask(r.freq)[0], TS);   // track 0 = drums
+    }
+    const ns = r.dims[3];   // time output: [left samples..., right samples...] of the (summed) drum track
     for (let i = 0; i < segLen; i++) {
       const wi = Math.min(i / (STRIDE * 0.5), (segLen - i) / (STRIDE * 0.5), 1);
       left[start + i] += (r.time[i] + (drums.left[i] || 0)) * wi;
