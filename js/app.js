@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261207f';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261207f';
-import { detectGrid, barTimes } from './beats.js?b=20261207f';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261207f';
-import { buildBank, bankFileName } from './bank.js?b=20261207f';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261207f';
-import { oafHits, loadOaf } from './oaf.js?b=20261207f';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261207f';
-import { denoise } from './denoise.js?b=20261207f';
-import { playability } from './playable.js?b=20261207f';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261207f';
-import { percussionRoles, percParts } from './roles.js?b=20261207f';
-import { laneIcon } from './glyphs.js?b=20261207f';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261207f';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261207f';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261207f';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208a';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208a';
+import { detectGrid, barTimes } from './beats.js?b=20261208a';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208a';
+import { buildBank, bankFileName } from './bank.js?b=20261208a';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208a';
+import { oafHits, loadOaf } from './oaf.js?b=20261208a';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208a';
+import { denoise } from './denoise.js?b=20261208a';
+import { playability } from './playable.js?b=20261208a';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208a';
+import { percussionRoles, percParts } from './roles.js?b=20261208a';
+import { laneIcon } from './glyphs.js?b=20261208a';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208a';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208a';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208a';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -887,7 +887,10 @@ $('extract').onclick = async () => {
       const skipSep = TEST_NO_DEMUCS || (lean && sepFailed() && confirm('Drum separation ran out of memory on this phone last time.\n\nOK: find the drums straight from the full song (quicker, a little less clean).\nCancel: try separating again.'));
       if (skipSep && !TEST_NO_DEMUCS) log('Skipping separation: finding drums in the full song');
       const sepKind = separator();
-      if (!skipSep && sepKind === 'bmy') { const be = await loadBmySep(o, (m, f, c) => { status(m, f * 0.3); if (c) crumb(c); }); log(`Separator: BMY research splitter (drums + percussion), ${be}`); }
+      if (!skipSep && sepKind === 'bmy') {
+        const be = await loadBmySep(o, (m, f, c) => { status(m, f * 0.3); if (c) crumb(c); }); log(`Separator: BMY research splitter (drums + percussion), ${be}`);
+        if (be === 'WebGPU') try { localStorage.setItem('bmyGLSepTry', '1'); } catch (e) {}
+      }
       else if (!skipSep) { await loadDemucs(o, (m, f, c) => { status(m, f * 0.3); if (c) crumb(c); }, { lean }); log(`Drum separator ready (${lean ? 'low-memory mode: one part at a time' : 'all parts loaded'})`); }
       // regions: each bar plus a whole bar either side (phone: +-1 s), merged when close. The extra bars are separated and
       // transcribed too, so smart transcription sees the groove repeat even when only one bar is marked (Matt, 2026-11-29)
@@ -907,7 +910,7 @@ $('extract').onclick = async () => {
         const t = performance.now();
         const d = skipSep ? { left: L.slice(s0, s1), right: R.slice(s0, s1) } : await separateDrums(o, L.subarray(s0, s1), R.subarray(s0, s1), p => status(`Separating drums… ${Math.round((done + p * (b - a)) / total * 100)}%`, 0.3 + 0.55 * (done + p * (b - a)) / total),
           (sg, ns, i, n) => { crumb(`separating ${a.toFixed(1)}-${b.toFixed(1)} s, segment ${sg}/${ns}, part ${i}/${n}`); if (lean) status(`Separating drums… segment ${sg} of ${ns}, part ${i} of ${n}`, 0.3 + 0.55 * (done + ((sg - 1) + i / n) / ns * (b - a)) / total); }, sepKind);
-        if (!skipSep) { log(`Separated ${a.toFixed(1)}–${b.toFixed(1)} s in ${((performance.now() - t) / 1000).toFixed(1)} s${sepKind === 'bmy' ? ' (BMY research, ' + bmyBackend() + ')' : ''}`); try { localStorage.removeItem('bmyGLSepFail'); } catch (e) {} }
+        if (!skipSep) { log(`Separated ${a.toFixed(1)}–${b.toFixed(1)} s in ${((performance.now() - t) / 1000).toFixed(1)} s${sepKind === 'bmy' ? ' (BMY research, ' + bmyBackend() + ')' : ''}`); try { localStorage.removeItem('bmyGLSepFail'); localStorage.removeItem('bmyGLSepTry'); } catch (e) {} }
         S.drumBuf.getChannelData(0).set(d.left, s0); S.drumBuf.getChannelData(1).set(d.right, s0);
         for (let i = 0; i < d.left.length; i++) S.drumMono[s0 + i] = 0.5 * (d.left[i] + d.right[i]);
         if (!skipSep) { const nm = SEP_NAME[sepKind]; S.stemSep = S.extracted.length && S.stemSep && S.stemSep !== nm ? 'mixed (' + S.stemSep + ' + ' + nm + ')' : nm; }
@@ -2075,7 +2078,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-07f';
+const BUILD = '2026-12-08a';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
@@ -2136,6 +2139,14 @@ $('sepSel').value = separator();
 let bmyStored = false;
 const sepLoadLabel = () => { const o = $('sepSel').querySelector('option[value=load]'); if (o) o.textContent = bmyStored ? 'Replace BMY model…' : 'Load BMY model…'; };
 bmySepAvailable().then(ok => { bmyStored = ok; sepLoadLabel(); log('BMY research model stored on this device: ' + (ok ? 'yes' : 'no')); });
+// the BMY splitter on the graphics processor can be killed by Safari for memory (no error to catch): if the last run
+// died while it was running on WebGPU, use the CPU from now on (2026-12-08, iPad Pro 4th gen)
+try {
+  if (localStorage.getItem('bmyGLSepTry') === '1') {
+    localStorage.removeItem('bmyGLSepTry'); localStorage.setItem('bmyGLSepCpu', '1');
+    log('BMY splitter stopped the app on the graphics processor last time: it runs on the CPU from now on (slower, but fits)');
+  } else if (localStorage.getItem('bmyGLSepCpu') === '1') log('BMY splitter: CPU (it ran out of memory on the graphics processor before)');
+} catch (e) {}
 function sepChanged(name) {
   log('Separator: ' + name);
   if (S.extracted && S.extracted.length && !busy) {          // separate the marked bars again with the new separator

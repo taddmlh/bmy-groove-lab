@@ -33,7 +33,9 @@ export async function loadBmySep(ort, onStatus = () => {}) {
   let bytes = new Uint8Array(await hit.arrayBuffer());
   const base = { graphOptimizationLevel: 'all', preferredOutputLocation: 'cpu' };
   let session = null, backend = '';
-  if ('gpu' in navigator && !/[?&]sepwasm\b/.test(location.search)) {
+  let cpuOnly = /[?&]sepwasm\b/.test(location.search);
+  try { cpuOnly = cpuOnly || localStorage.getItem('bmyGLSepCpu') === '1'; } catch (e) {}
+  if ('gpu' in navigator && !cpuOnly) {
     try { session = await ort.InferenceSession.create(bytes, { ...base, executionProviders: ['webgpu'] }); backend = 'WebGPU'; } catch (e) { session = null; }
   }
   if (!session) { session = await ort.InferenceSession.create(bytes, { ...base, executionProviders: ['wasm'] }); backend = 'CPU (WebAssembly)'; }
