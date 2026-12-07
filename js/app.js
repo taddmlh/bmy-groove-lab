@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261207b';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261207b';
-import { detectGrid, barTimes } from './beats.js?b=20261207b';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261207b';
-import { buildBank, bankFileName } from './bank.js?b=20261207b';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261207b';
-import { oafHits, loadOaf } from './oaf.js?b=20261207b';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261207b';
-import { denoise } from './denoise.js?b=20261207b';
-import { playability } from './playable.js?b=20261207b';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261207b';
-import { percussionRoles, percParts } from './roles.js?b=20261207b';
-import { laneIcon } from './glyphs.js?b=20261207b';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261207b';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261207b';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261207b';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261207c';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261207c';
+import { detectGrid, barTimes } from './beats.js?b=20261207c';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261207c';
+import { buildBank, bankFileName } from './bank.js?b=20261207c';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261207c';
+import { oafHits, loadOaf } from './oaf.js?b=20261207c';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261207c';
+import { denoise } from './denoise.js?b=20261207c';
+import { playability } from './playable.js?b=20261207c';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261207c';
+import { percussionRoles, percParts } from './roles.js?b=20261207c';
+import { laneIcon } from './glyphs.js?b=20261207c';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261207c';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261207c';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261207c';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -428,13 +428,15 @@ function updateButtons() {
   $('export').disabled = $('exportFile').disabled = !S.marks.some(i => S.patterns.has(i)) || busy;
   $('undo').disabled = !S.undo.length;
   $('clearStem').disabled = busy || !!S.perf || !(S.extracted && S.extracted.length);
+  $('stemLabel').textContent = !S.perf && S.extracted && S.extracted.length && S.stemSep ? 'Stem: ' + S.stemSep : '';
 }
+const SEP_NAME = { demucs: 'Demucs', bmy: 'BMY research v4_c' };
 // remove the song's drum stem (kept patterns and marked bars stay); the next Extract separates again (Matt, 2026-12-07)
 $('clearStem').onclick = async () => {
   if (busy || !S.extracted || !S.extracted.length || S.perf) return;
   if (!confirm('Remove this song’s drum stem?\n\nThe marked bars and patterns stay. Extract then makes a new stem with the current Separator (' + (separator() === 'bmy' ? 'BMY research' : 'Demucs') + ').')) return;
   stopPlay();
-  S.drumBuf = null; S.drumMono = null; S.extracted = []; S.flux = [];
+  S.drumBuf = null; S.drumMono = null; S.extracted = []; S.flux = []; S.stemSep = null;
   try { await putStems({ key: S.key, regions: [] }); } catch (e) {}
   log('Drum stem cleared'); status('Drum stem removed. Tap Extract drums to make a new one.');
   updateButtons(); redraw(); saveNow();
@@ -501,7 +503,7 @@ async function openSong({ key, name, bytes, type, buf }) {
     status('Decoding the song…', 0.02); crumb('decoding ' + name);
     if (!buf) buf = await audioCtx().decodeAudioData(bytes.slice(0));
     S.locked = false;
-    Object.assign(S, { key, name, dur: buf.duration, mixBuf: buf, drumBuf: null, drumMono: null, extracted: [],
+    Object.assign(S, { key, name, dur: buf.duration, mixBuf: buf, drumBuf: null, drumMono: null, extracted: [], stemSep: null,
       perf: null, hits: [], flux: [], patterns: new Map(), marks: [], tab: null, undo: [], sel: null, playhead: 0, ovPeaks: null, swing: { type: 'Off', depth: 0 } });
     S.mixMono = toMono(buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null);
     $('songTitle').textContent = S.name; $('bankName').value = S.name;
@@ -562,6 +564,7 @@ async function restoreState(st) {
   S.sel = st.sel || null; if (st.view) S.view = { ...st.view };
   if (st.bankName) $('bankName').value = st.bankName;
   const stems = await getStems(S.key).catch(() => null);
+  S.stemSep = stems && stems.regions && stems.regions.length ? (stems.sep || 'Demucs') : null;   // stems from before 2026-12-07 are all Demucs
   if (S.perf) {                     // Perform song: the recording is the drums; layers' audio kept separately for Undo layer
     S.drumBuf = S.mixBuf; S.drumMono = S.mixMono; S.extracted = [[0, S.dur]];
     if (stems && stems.perfTakes) {
@@ -593,7 +596,7 @@ async function saveStems() {
   if (!S.key || !S.drumBuf) return;
   const L = S.drumBuf.getChannelData(0), R = S.drumBuf.getChannelData(1);
   const regions = S.extracted.map(([a, b]) => { const s0 = Math.floor(a * SR), s1 = Math.min(L.length, Math.floor(b * SR)); return { a, b, L: L.slice(s0, s1), R: R.slice(s0, s1) }; });
-  try { await putStems({ key: S.key, regions }); } catch (e) { log('Could not keep the drum stems: ' + e.message); }
+  try { await putStems({ key: S.key, regions, sep: S.stemSep || null }); } catch (e) { log('Could not keep the drum stems: ' + e.message); }
 }
 
 // ---------------------------------------------------------------- Recent songs
@@ -907,6 +910,8 @@ $('extract').onclick = async () => {
         if (!skipSep) { log(`Separated ${a.toFixed(1)}–${b.toFixed(1)} s in ${((performance.now() - t) / 1000).toFixed(1)} s${sepKind === 'bmy' ? ' (BMY research, ' + bmyBackend() + ')' : ''}`); try { localStorage.removeItem('bmyGLSepFail'); } catch (e) {} }
         S.drumBuf.getChannelData(0).set(d.left, s0); S.drumBuf.getChannelData(1).set(d.right, s0);
         for (let i = 0; i < d.left.length; i++) S.drumMono[s0 + i] = 0.5 * (d.left[i] + d.right[i]);
+        if (!skipSep) { const nm = SEP_NAME[sepKind]; S.stemSep = S.extracted.length && S.stemSep && S.stemSep !== nm ? 'mixed (' + S.stemSep + ' + ' + nm + ')' : nm; }
+        else S.stemSep = S.stemSep || 'none (full mix)';
         S.extracted = mergeRegions(S.extracted.concat([[a, b]])); done += b - a;   // overlapping regions merged (old ±1 s + new ±1 bar)
         redraw();
         status('Finding hits…', 0.86 + 0.1 * done / total); await yieldUI();
@@ -2070,7 +2075,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-07b';
+const BUILD = '2026-12-07c';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
@@ -2128,6 +2133,7 @@ $('modelSel').onchange = () => {
 // separator: Demucs (htdemucs, as before) or the BMY research splitter (loaded once from Files; personal testing only)
 const separator = () => { let m = 'demucs'; try { m = localStorage.getItem('bmyGLSep') || 'demucs'; } catch (e) {} return m === 'bmy' ? 'bmy' : 'demucs'; };
 $('sepSel').value = separator();
+let bmyStored = false; bmySepAvailable().then(ok => { bmyStored = ok; });
 function sepChanged(name) {
   log('Separator: ' + name);
   if (S.extracted && S.extracted.length && !busy) {          // separate the marked bars again with the new separator
@@ -2135,16 +2141,19 @@ function sepChanged(name) {
     status(`Separating again with ${name}…`); $('extract').click();
   } else status(`Separator: ${name}. It's used the next time you Extract.`);
 }
-$('sepSel').onchange = async () => {
-  if ($('sepSel').value === 'bmy' && !(await bmySepAvailable())) { $('sepSel').value = separator(); $('sepFile').value = ''; $('sepFile').click(); return; }
-  try { localStorage.setItem('bmyGLSep', $('sepSel').value); } catch (e) {}
-  sepChanged($('sepSel').value === 'bmy' ? 'BMY research splitter' : 'Demucs');
+$('sepSel').onchange = () => {
+  const v = $('sepSel').value;
+  if (v === 'load' || (v === 'bmy' && !bmyStored)) {            // no await before click(): iOS opens a file picker only straight from the tap
+    $('sepSel').value = separator(); $('sepFile').value = ''; $('sepFile').click(); return;
+  }
+  try { localStorage.setItem('bmyGLSep', v); } catch (e) {}
+  sepChanged(v === 'bmy' ? 'BMY research splitter' : 'Demucs');
 };
 $('sepFile').onchange = async () => {
   const f = $('sepFile').files[0]; if (!f) return;
   status(`Storing ${f.name} on this device…`);
   try {
-    await saveBmySep(f); log(`BMY research splitter stored: ${f.name}, ${(f.size / 1e6).toFixed(0)} MB`);
+    await saveBmySep(f); bmyStored = true; log(`BMY research splitter stored: ${f.name}, ${(f.size / 1e6).toFixed(0)} MB`);
     try { localStorage.setItem('bmyGLSep', 'bmy'); } catch (e) {}
     $('sepSel').value = 'bmy'; sepChanged('BMY research splitter');
   } catch (e) { status('Could not store the splitter: ' + (e.message || e)); }
