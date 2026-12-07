@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261207a';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261207a';
-import { detectGrid, barTimes } from './beats.js?b=20261207a';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261207a';
-import { buildBank, bankFileName } from './bank.js?b=20261207a';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261207a';
-import { oafHits, loadOaf } from './oaf.js?b=20261207a';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261207a';
-import { denoise } from './denoise.js?b=20261207a';
-import { playability } from './playable.js?b=20261207a';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261207a';
-import { percussionRoles, percParts } from './roles.js?b=20261207a';
-import { laneIcon } from './glyphs.js?b=20261207a';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261207a';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261207a';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261207a';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261207b';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261207b';
+import { detectGrid, barTimes } from './beats.js?b=20261207b';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261207b';
+import { buildBank, bankFileName } from './bank.js?b=20261207b';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261207b';
+import { oafHits, loadOaf } from './oaf.js?b=20261207b';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261207b';
+import { denoise } from './denoise.js?b=20261207b';
+import { playability } from './playable.js?b=20261207b';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261207b';
+import { percussionRoles, percParts } from './roles.js?b=20261207b';
+import { laneIcon } from './glyphs.js?b=20261207b';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261207b';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261207b';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261207b';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -427,7 +427,18 @@ function updateButtons() {
   $('extract').textContent = !S.marks.length ? 'Extract drums' : need ? `Extract drums (${need} bar${need > 1 ? 's' : ''})` : 'Re-transcribe';
   $('export').disabled = $('exportFile').disabled = !S.marks.some(i => S.patterns.has(i)) || busy;
   $('undo').disabled = !S.undo.length;
+  $('clearStem').disabled = busy || !!S.perf || !(S.extracted && S.extracted.length);
 }
+// remove the song's drum stem (kept patterns and marked bars stay); the next Extract separates again (Matt, 2026-12-07)
+$('clearStem').onclick = async () => {
+  if (busy || !S.extracted || !S.extracted.length || S.perf) return;
+  if (!confirm('Remove this song’s drum stem?\n\nThe marked bars and patterns stay. Extract then makes a new stem with the current Separator (' + (separator() === 'bmy' ? 'BMY research' : 'Demucs') + ').')) return;
+  stopPlay();
+  S.drumBuf = null; S.drumMono = null; S.extracted = []; S.flux = [];
+  try { await putStems({ key: S.key, regions: [] }); } catch (e) {}
+  log('Drum stem cleared'); status('Drum stem removed. Tap Extract drums to make a new one.');
+  updateButtons(); redraw(); saveNow();
+};
 
 // ---------------------------------------------------------------- open song (Files, Recent, Record)
 const isVideo = f => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name);
@@ -2059,7 +2070,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-07a';
+const BUILD = '2026-12-07b';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
