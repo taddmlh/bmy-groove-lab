@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208e';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208e';
-import { detectGrid, barTimes } from './beats.js?b=20261208e';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208e';
-import { buildBank, bankFileName } from './bank.js?b=20261208e';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208e';
-import { oafHits, loadOaf } from './oaf.js?b=20261208e';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208e';
-import { denoise } from './denoise.js?b=20261208e';
-import { playability } from './playable.js?b=20261208e';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208e';
-import { percussionRoles, percParts } from './roles.js?b=20261208e';
-import { laneIcon } from './glyphs.js?b=20261208e';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208e';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208e';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208e';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208f';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208f';
+import { detectGrid, barTimes } from './beats.js?b=20261208f';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208f';
+import { buildBank, bankFileName } from './bank.js?b=20261208f';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208f';
+import { oafHits, loadOaf } from './oaf.js?b=20261208f';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208f';
+import { denoise } from './denoise.js?b=20261208f';
+import { playability } from './playable.js?b=20261208f';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208f';
+import { percussionRoles, percParts } from './roles.js?b=20261208f';
+import { laneIcon } from './glyphs.js?b=20261208f';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208f';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208f';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208f';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -227,6 +227,7 @@ function redraw() {
   drawOverview(); drawRuler();
   drawWave($('wMix'), S.mixMono, '#9aa3b5');
   drawWave($('wDrums'), S.drumMono, '#ec8a2c', S.extracted);
+  if (S.cmp) drawWave($('wCmp'), S.cmp.mono, '#5aa9e6', S.cmp.extracted);
   $('selText').textContent = S.sel ? selLabel() : '';
 }
 function selLabel() {
@@ -429,6 +430,7 @@ function updateButtons() {
   $('undo').disabled = !S.undo.length;
   $('clearStem').disabled = busy || !!S.perf || !(S.extracted && S.extracted.length);
   $('stemLabel').textContent = !S.perf && S.extracted && S.extracted.length && S.stemSep ? 'Stem: ' + S.stemSep : '';
+  $('compare').disabled = busy || !S.key || !!S.perf;
 }
 const SEP_NAME = { demucs: 'Demucs', bmy: 'BMY research v4_c' };
 // each separator keeps its own stem for a song (Matt, 2026-12-08): Demucs under the song key (as before), BMY under key|bmy.
@@ -441,19 +443,53 @@ async function readStemSlot(sep) {
   if (sep === 'bmy') { if (has(own)) return own; const old = await getStems(S.key).catch(() => null); return has(old) && /^BMY/.test(old.sep || '') ? old : null; }
   return has(own) && !/^BMY/.test(own.sep || '') ? own : null;
 }
-function applyStems(stems, sep) {      // make this stem the one shown, played and transcribed
-  S.drumBuf = null; S.drumMono = null; S.extracted = [];
-  S.stemSep = stems && stems.regions && stems.regions.length ? (stems.sep || SEP_NAME[sep]) : null;   // stems from before 2026-12-07 are all Demucs
-  if (!S.stemSep) return;
-  S.drumBuf = audioCtx().createBuffer(2, S.mixBuf.length, SR); S.drumMono = new Float32Array(S.mixBuf.length);
+function buildStem(stems, sep) {       // stored regions -> full-length stem buffer (silent outside the regions)
+  if (!stems || !stems.regions || !stems.regions.length) return null;
+  const buf = audioCtx().createBuffer(2, S.mixBuf.length, SR), mono = new Float32Array(S.mixBuf.length), extracted = [];
   for (const r of stems.regions) {
     const s0 = Math.floor(r.a * SR);
-    S.drumBuf.getChannelData(0).set(r.L.subarray(0, S.mixBuf.length - s0), s0);
-    S.drumBuf.getChannelData(1).set(r.R.subarray(0, S.mixBuf.length - s0), s0);
-    for (let i = 0; i < r.L.length && s0 + i < S.drumMono.length; i++) S.drumMono[s0 + i] = 0.5 * (r.L[i] + r.R[i]);
-    S.extracted.push([r.a, r.b]);
+    buf.getChannelData(0).set(r.L.subarray(0, S.mixBuf.length - s0), s0);
+    buf.getChannelData(1).set(r.R.subarray(0, S.mixBuf.length - s0), s0);
+    for (let i = 0; i < r.L.length && s0 + i < mono.length; i++) mono[s0 + i] = 0.5 * (r.L[i] + r.R[i]);
+    extracted.push([r.a, r.b]);
   }
+  return { buf, mono, extracted, label: stems.sep || SEP_NAME[sep], sep };   // stems from before 2026-12-07 are all Demucs
 }
+function applyStems(stems, sep) {      // make this stem the one shown, played and transcribed
+  cmpOff();
+  const st = buildStem(stems, sep);
+  S.drumBuf = st ? st.buf : null; S.drumMono = st ? st.mono : null; S.extracted = st ? st.extracted : []; S.stemSep = st ? st.label : null;
+}
+// Compare (Matt, 2026-12-08): the other separator's kept stem shown under this one (B); while playing, Hear A / Hear B
+// switches which one sounds, in sync. Transcription always uses A, the Separator menu's stem.
+function cmpOff() {
+  if (!S.cmp) return;
+  S.cmp = null; S.hearB = false;
+  $('cmpRow').classList.add('hidden'); $('abSwap').classList.add('hidden'); $('compare').setAttribute('aria-pressed', 'false');
+  if (nodes.cmp) { try { nodes.cmp.stop(); } catch (e) {} nodes.cmp.disconnect(); delete nodes.cmp; }
+  applyGains(); cmpLabels(); redraw();
+}
+function cmpLabels() {
+  $('drumsTrack').textContent = S.cmp ? `A: ${S.stemSep || 'no stem'}${S.hearB ? '' : '  ♪'}` : 'Drums';
+  $('cmpTrack').textContent = S.cmp ? `B: ${S.cmp.label}${S.hearB ? '  ♪' : ''}` : '';
+  $('abSwap').textContent = S.hearB ? 'Hear A' : 'Hear B';
+  $('abSwap').classList.toggle('on', !!S.hearB);
+}
+$('compare').onclick = async () => {
+  if (busy || !S.key || S.perf) return;
+  if (S.cmp) { cmpOff(); log('Compare off'); return; }
+  const other = separator() === 'bmy' ? 'demucs' : 'bmy', name = other === 'bmy' ? 'BMY research' : 'Demucs';
+  const st = buildStem(await readStemSlot(other), other);
+  if (!st) { status(`No ${name} stem kept for this song yet: choose ${name} in the Separator menu and Extract, then switch back and Compare.`); return; }
+  S.cmp = st; S.hearB = false;
+  if (!S.mixer.drums.on) { S.mixer.drums.on = true; showMixer(); saveMixer(); }
+  $('cmpRow').classList.remove('hidden'); $('abSwap').classList.remove('hidden'); $('compare').setAttribute('aria-pressed', 'true');
+  cmpLabels(); redraw();
+  if (playing) startPlay(S.playhead);
+  log(`Compare: A ${S.stemSep || 'none'} / B ${st.label}`);
+  status('Compare: A is the stem in use, B the other separator’s. Play, then tap Hear B / Hear A to switch.');
+};
+$('abSwap').onclick = () => { if (!S.cmp) return; S.hearB = !S.hearB; applyGains(); cmpLabels(); };
 // remove the song's drum stem (kept patterns and marked bars stay); the next Extract separates again (Matt, 2026-12-07)
 $('clearStem').onclick = async () => {
   if (busy || !S.extracted || !S.extracted.length || S.perf) return;
@@ -526,6 +562,7 @@ async function openSong({ key, name, bytes, type, buf }) {
     status('Decoding the song…', 0.02); crumb('decoding ' + name);
     if (!buf) buf = await audioCtx().decodeAudioData(bytes.slice(0));
     S.locked = false;
+    cmpOff();
     Object.assign(S, { key, name, dur: buf.duration, mixBuf: buf, drumBuf: null, drumMono: null, extracted: [], stemSep: null,
       perf: null, hits: [], flux: [], patterns: new Map(), marks: [], tab: null, undo: [], sel: null, playhead: 0, ovPeaks: null, swing: { type: 'Off', depth: 0 } });
     S.mixMono = toMono(buf.getChannelData(0), buf.numberOfChannels > 1 ? buf.getChannelData(1) : null);
@@ -1401,7 +1438,8 @@ const CH = ['mix', 'drums', 'pattern'];
 const MIX_DEFAULT = { mix: { on: true, vol: 80 }, drums: { on: false, vol: 80 }, pattern: { on: false, vol: 70 } };
 try { S.mixer = JSON.parse(localStorage.getItem('bmyGLMixer')) || MIX_DEFAULT; } catch (e) { S.mixer = MIX_DEFAULT; }
 for (const c of CH) S.mixer[c] = Object.assign({}, MIX_DEFAULT[c], S.mixer[c]);
-const gainOf = c => (S.mixer[c].on ? Math.pow(S.mixer[c].vol / 100, 2) : 0);
+const gainOf = c => c === 'cmp' ? (S.cmp && S.hearB ? gainOf('drums') : 0)
+  : c === 'drums' && S.cmp && S.hearB ? 0 : (S.mixer[c].on ? Math.pow(S.mixer[c].vol / 100, 2) : 0);
 function saveMixer() { try { localStorage.setItem('bmyGLMixer', JSON.stringify(S.mixer)); } catch (e) {} }
 function showMixer() {
   for (const c of CH) { $('ch-' + c).setAttribute('aria-pressed', S.mixer[c].on); $('vol-' + c).value = S.mixer[c].vol; }
@@ -1416,10 +1454,10 @@ let playing = false, nodes = {}, gains = {}, raf = 0, patA = 0;
 let posNow = 0, lastCtxT = 0, loopA = 0, loopB = 0;   // song-time position and loop region
 function applyGains() {
   if (!actx) return;
-  for (const c of CH) if (gains[c]) gains[c].gain.setTargetAtTime(gainOf(c), actx.currentTime, 0.015);
+  for (const c of [...CH, 'cmp']) if (gains[c]) gains[c].gain.setTargetAtTime(gainOf(c), actx.currentTime, 0.015);
 }
 function killNodes() {
-  for (const c of CH) if (nodes[c]) { try { nodes[c].stop(); } catch (e) {} nodes[c].disconnect(); }
+  for (const c in nodes) if (nodes[c]) { try { nodes[c].stop(); } catch (e) {} nodes[c].disconnect(); }
   nodes = {};
 }
 /** Bars whose patterns play in [a, b): marked bars with patterns; if none, the open tab's pattern on every bar. */
@@ -1514,6 +1552,7 @@ function startPlay(from, at) {
   };
   make('mix', S.mixBuf, a, b, pos);
   if (S.drumBuf) make('drums', S.drumBuf, a, b, pos);
+  if (S.cmp) make('cmp', S.cmp.buf, a, b, pos);   // Compare: B plays in sync, silent until Hear B
   const items = patternItems(a, b);
   if (items.length) { patA = a; make('pattern', renderRegion(ctx, a, b, items, S.swing), 0, b - a, pos - a); }
   nodes.mix.onended = () => { if (playing && !S.loop) stopPlay(); };
@@ -2052,6 +2091,7 @@ async function buildPerformSong() {
   if (pk > 0.98) for (let i = 0; i < total; i++) { L[i] *= 0.98 / pk; R[i] *= 0.98 / pk; }
   if (!P.key) { const d = new Date(); P.key = 'perf-' + d.getTime(); P.name = `Perform ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`; }
   stopPlay();
+  cmpOff();
   Object.assign(S, { key: P.key, name: P.name, dur: buf.duration, mixBuf: buf, drumBuf: buf, sel: null, playhead: 0, ovPeaks: null, undo: [], flux: [], locked: true, tab: null });
   S.mixMono = toMono(L, R); S.drumMono = S.mixMono; S.extracted = [[0, buf.duration]];
   S.grid = { bpm: P.bpm, t0: lead }; rebuildBars();
@@ -2091,7 +2131,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-08e';
+const BUILD = '2026-12-08f';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

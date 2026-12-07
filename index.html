@@ -71,7 +71,7 @@ input[type=number]{width:96px;text-align:right}
 #detail{position:relative;background:var(--panel);border-radius:10px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #detail canvas{display:block;width:100%}
 #ruler{height:30px}
-#wMix,#wDrums{height:clamp(56px,11vh,110px)}
+#wMix,#wDrums,#wCmp{height:clamp(56px,11vh,110px)}
 .tracklabel{position:absolute;left:8px;font-size:12px;color:var(--dim);pointer-events:none;background:rgba(0,0,0,.55);padding:1px 6px;border-radius:6px}
 #status{font-size:13px;color:var(--dim);min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prog{height:4px;background:#1d2028;border-radius:3px;overflow:hidden}.prog>i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
@@ -147,7 +147,7 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
   #detail{flex:1 1 auto;min-height:150px;display:flex;flex-direction:column}
   #detail>div{flex:1 1 0;min-height:0}
   #ruler{height:30px;flex:none}
-  #wMix,#wDrums{height:100%}
+  #wMix,#wDrums,#wCmp{height:100%}
   .transport{gap:6px}
   .mixer{display:flex;width:100%;flex-wrap:nowrap}
   .ch{flex:1 1 0}
@@ -296,7 +296,8 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     <div id="detail">
       <canvas id="ruler" aria-label="Bar numbers: tap a bar to mark it, drag to scroll"></canvas>
       <div style="position:relative"><canvas id="wMix"></canvas><span class="tracklabel" style="top:4px">Song</span></div>
-      <div style="position:relative"><canvas id="wDrums"></canvas><span class="tracklabel" style="top:4px">Drums</span></div>
+      <div style="position:relative"><canvas id="wDrums"></canvas><span id="drumsTrack" class="tracklabel" style="top:4px">Drums</span></div>
+      <div id="cmpRow" class="hidden" style="position:relative"><canvas id="wCmp"></canvas><span id="cmpTrack" class="tracklabel" style="top:4px"></span></div>
     </div>
     <div class="bar transport">
       <div class="mixer" role="group" aria-label="Mixer">
@@ -317,6 +318,8 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
       <button id="extract" class="primary" disabled>Extract drums</button>
       <button id="clearStem" disabled title="Remove this song's drum stem (the patterns stay). Extract then makes a new one with the current Separator.">Clear stem</button>
       <span id="stemLabel" class="label" title="The model that made this song's drum stem"></span>
+      <button id="compare" aria-pressed="false" disabled title="Show the stem kept from the other separator under this one, and switch between the two while playing">Compare</button>
+      <button id="abSwap" class="hidden" title="Switch which stem you hear (the Drums volume applies to both)">Hear B</button>
     </div>
     <div class="prog"><i id="prog"></i></div>
     <div id="status">Open a song to start. Everything runs on this iPad; nothing is uploaded.</div>
@@ -361,6 +364,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     <button data-tab="perform" aria-selected="false"><b>●</b>Perform</button>
   </nav>
 </div>
-<script type="module" src="js/app.js?b=20261208e"></script>
+<script type="module" src="js/app.js?b=20261208f"></script>
 </body>
 </html>
