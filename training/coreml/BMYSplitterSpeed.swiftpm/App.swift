@@ -63,9 +63,15 @@ final class Runner: ObservableObject {
         return a
     }
 
+    // The model ships as a plain folder ("BMYSplitterModel") so Xcode doesn't try to generate Swift code for it;
+    // it is copied to a temporary ".mlpackage" before Core ML compiles it.
     func modelURL() -> URL? {
-        Bundle.module.url(forResource: "BMYSplitter", withExtension: "mlpackage")
-            ?? Bundle.main.url(forResource: "BMYSplitter", withExtension: "mlpackage")
+        guard let src = Bundle.module.url(forResource: "BMYSplitterModel", withExtension: nil)
+                ?? Bundle.main.url(forResource: "BMYSplitterModel", withExtension: nil) else { return nil }
+        let dst = FileManager.default.temporaryDirectory.appendingPathComponent("BMYSplitter.mlpackage")
+        try? FileManager.default.removeItem(at: dst)
+        do { try FileManager.default.copyItem(at: src, to: dst) } catch { return nil }
+        return dst
     }
 
     func run(_ compute: Compute, runs: Int) async {

@@ -22,7 +22,7 @@ let package = Package(
             name: "AppModule",
             path: ".",
             exclude: ["README.md"],
-            resources: [.copy("BMYSplitter.mlpackage")]
+            resources: [.copy("BMYSplitterModel")]
         )
     ]
 )
