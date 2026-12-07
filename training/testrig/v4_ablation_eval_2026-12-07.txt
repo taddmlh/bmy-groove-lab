@@ -1,0 +1,25 @@
+v4 ablations vs v2, 2026-12-07 (each v4 run: 1500 steps from v2, fresh optimiser, LR 1e-4).
+Pipeline: split -> perc4 (candidates >= 0.5 x threshold) -> cross-stem leak checker (trained on v3 splits of our own synthetic
+clips) -> lane gate (>= 20 hits/min, mean p >= 0.75) -> percussion-stem role map; kit-side role rule on the drums stem.
+Bench = dev half (39 mixes) + 13 no-percussion mixes. Logic band 1 = Retro Percussion+ (drum machine), band 2 = pack samples.
+Scored with testrig/perc_bench2.py and testrig/v4_eval_summary.py.
+
+                                 v2     v4_0   v4_a   v4_b   v4_c
+Bench  perc onset F1 (+-50 ms)   0.758  0.756  0.778  0.767  0.768
+Bench  lane F1                   0.672  0.665  0.695  0.682  0.683
+Bench  under-kick recall         0.71   0.74   0.72   0.77   0.81
+Bench  no-perc false hits/min    0      0      0      9      11
+Bench  kit hats / snare F1       .65/.89 .74/.91 .75/.89 .76/.93 .75/.93
+Band 1 perc onset F1             0.507  0.630  0.645  0.568  0.619
+Band 1 lane F1                   0.465  0.546  0.571  0.492  0.546
+Band 1 under-kick recall         0.72   0.82   0.78   0.76   0.74
+Band 2 perc onset F1             0.717  0.728  0.668  0.701  0.689
+Band 2 lane F1                   0.663  0.622  0.575  0.601  0.593
+Band 2 under-kick recall         0.86   0.79   0.83   0.88   0.87
+Band 2 kit snare / hats F1       .91/.83 .93/.85 .92/.86 .95/.85 .95/.85
+Mean lane F1 (3 tests)           0.600  0.611  0.614  0.592  0.607
+
+Reading: the aligned-crop fix (v4_0) is the one clear gain (Band 1 +0.08 lanes, hats +0.09). The rest moves lane F1 by
+less than the spread between tests; pairs (v4_b) and onset weighting (v4_c) help the kit (snare 0.95) and bench under-kick
+recall, at a small false-percussion cost on the no-percussion songs. Band 2 lanes fell for every v4 run vs v2.
+Next decision on the three-bar (middle-bar) evaluation, the product workflow.
