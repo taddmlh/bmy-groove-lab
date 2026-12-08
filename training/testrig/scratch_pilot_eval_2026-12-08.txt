@@ -1,0 +1,25 @@
+== sc_s4000 (gate), middle bar of 3
+   Bench (pack perc)  perc onset 0.685  lanes 0.631  under-kick 0.59   kit F1 kick 0.684 snare 0.530 hats 0.547
+   No-percussion      false perc hits per bar 0.00   kit F1 kick 0.679 snare 0.575 hats 0.716
+   Logic band 1       perc onset 0.351  lanes 0.309  under-kick 0.19   kit F1 kick 0.579 snare 0.590 hats 0.762
+   Logic band 2       perc onset 0.716  lanes 0.609  under-kick 0.56   kit F1 kick 0.593 snare 0.584 hats 0.708
+== sc_s8000 (gate), middle bar of 3
+   Bench (pack perc)  perc onset 0.684  lanes 0.605  under-kick 0.68   kit F1 kick 0.767 snare 0.581 hats 0.554
+   No-percussion      false perc hits per bar 2.46   kit F1 kick 0.758 snare 0.594 hats 0.802
+   Logic band 1       perc onset 0.378  lanes 0.383  under-kick 0.29   kit F1 kick 0.685 snare 0.674 hats 0.783
+   Logic band 2       perc onset 0.587  lanes 0.595  under-kick 0.56   kit F1 kick 0.654 snare 0.691 hats 0.716
+== v2 (gate), middle bar of 3
+   Bench (pack perc)  perc onset 0.744  lanes 0.673  under-kick 0.69   kit F1 kick 0.912 snare 0.888 hats 0.621
+   No-percussion      false perc hits per bar 0.10   kit F1 kick 0.901 snare 0.930 hats 0.823
+   Logic band 1       perc onset 0.556  lanes 0.501  under-kick 0.33   kit F1 kick 0.847 snare 0.916 hats 0.856
+   Logic band 2       perc onset 0.708  lanes 0.665  under-kick 0.60   kit F1 kick 0.851 snare 0.943 hats 0.812
+== v4_0 (gate), middle bar of 3
+   Bench (pack perc)  perc onset 0.758  lanes 0.672  under-kick 0.74   kit F1 kick 0.921 snare 0.919 hats 0.707
+   No-percussion      false perc hits per bar 0.08   kit F1 kick 0.910 snare 0.966 hats 0.923
+   Logic band 1       perc onset 0.615  lanes 0.487  under-kick 0.46   kit F1 kick 0.854 snare 0.955 hats 0.889
+   Logic band 2       perc onset 0.715  lanes 0.607  under-kick 0.62   kit F1 kick 0.852 snare 0.965 hats 0.840
+== v4_c (gate), middle bar of 3
+   Bench (pack perc)  perc onset 0.758  lanes 0.674  under-kick 0.80   kit F1 kick 0.931 snare 0.936 hats 0.723
+   No-percussion      false perc hits per bar 0.54   kit F1 kick 0.928 snare 0.977 hats 0.926
+   Logic band 1       perc onset 0.592  lanes 0.481  under-kick 0.52   kit F1 kick 0.856 snare 0.969 hats 0.901
+   Logic band 2       perc onset 0.714  lanes 0.636  under-kick 0.69   kit F1 kick 0.848 snare 0.973 hats 0.838
