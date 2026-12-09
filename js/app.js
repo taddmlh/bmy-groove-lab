@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261208h';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261208h';
-import { detectGrid, barTimes } from './beats.js?b=20261208h';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261208h';
-import { buildBank, bankFileName } from './bank.js?b=20261208h';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261208h';
-import { oafHits, loadOaf } from './oaf.js?b=20261208h';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261208h';
-import { denoise } from './denoise.js?b=20261208h';
-import { playability } from './playable.js?b=20261208h';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261208h';
-import { percussionRoles, percParts } from './roles.js?b=20261208h';
-import { laneIcon } from './glyphs.js?b=20261208h';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261208h';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261208h';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261208h';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210a';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210a';
+import { detectGrid, barTimes } from './beats.js?b=20261210a';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210a';
+import { buildBank, bankFileName } from './bank.js?b=20261210a';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210a';
+import { oafHits, loadOaf } from './oaf.js?b=20261210a';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210a';
+import { denoise } from './denoise.js?b=20261210a';
+import { playability } from './playable.js?b=20261210a';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210a';
+import { percussionRoles, percParts } from './roles.js?b=20261210a';
+import { laneIcon } from './glyphs.js?b=20261210a';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210a';
+import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261210a';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210a';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -131,9 +131,11 @@ function drawWave(c, mono, color, extracted) {
     }
   }
   drawOverlays(g, w, h, dpr);
-  if (c.id === 'wDrums' && S.sel && !S.locked && selIsBars()) drawShiftGrip(g, w, h, dpr);
+  if (c.id === gripLane() && S.sel && !S.locked && selIsBars()) drawShiftGrip(g, w, h, dpr);
 }
-// bottom handle on the drums lane: drag to move the whole bar (start and end together, tempo unchanged)
+// bottom handle on the lowest lane shown (Drums B, Drums A or Song, 2026-12-10: hiding both drum rows hid it):
+// drag to move the whole bar (start and end together, tempo unchanged)
+const gripLane = () => S.perf ? 'wDrums' : showRow('bmy') ? 'wDrumsB' : showRow('demucs') ? 'wDrums' : 'wMix';
 const SHIFT_H = 18;
 function drawShiftGrip(g, w, h, dpr) {
   const x0 = tToX(S.sel.a, w, dpr), x1 = tToX(S.sel.b, w, dpr), y = h - (SHIFT_H - 2) * dpr, hh = (SHIFT_H - 5) * dpr;
@@ -351,8 +353,8 @@ pointerDrag($('ruler'), {
   }
 });
 // Waveforms: tap = select that bar (and move playhead); drag = select a range, snapped to bars
-for (const id of ['wMix', 'wDrums']) pointerDrag($(id), {
-  down: (st, e) => { st.t0 = xToT(st.x); st.mode = 'select'; if (id === 'wDrums') shiftHit(st, e); },
+for (const id of ['wMix', 'wDrums', 'wDrumsB']) pointerDrag($(id), {
+  down: (st, e) => { st.t0 = xToT(st.x); st.mode = 'select'; if (id === gripLane()) shiftHit(st, e); },
   move: st => {
     if (!S.grid || !st.moved) return;
     if (st.mode !== 'select') return handleMove(st);
@@ -2166,7 +2168,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-08h';
+const BUILD = '2026-12-10a';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
