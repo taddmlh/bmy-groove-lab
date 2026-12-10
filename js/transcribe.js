@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210f';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210g';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -243,6 +243,44 @@ export function detectSwing(hits, bars) {
   return { type: best.sw.type, depth: Math.round(best.sw.depth * 100) };
 }
 
+// ---- the bar as a whole (2026-12-10, Matt: "the user has tapped a bar") -----------------------------------
+// A hit near the middle between two grid points (within AMBIG of a step) is a coin toss for per-hit snapping, so two
+// hits played the same way can split (one late, one early). Here those hits take the side that keeps the player's
+// timing offset smooth through the bar (their own spacing), by a two-state Viterbi over the bar's hits in time order:
+// cost = distance to the grid point + DRIFT x change in offset from the previous hit. Hits that clearly sit on a grid
+// point, and hits in a figure (another stroke on the same lane within 0.7 step: doubles, flams, ruffs), keep their
+// nearest point. The chosen side is written back as a position just inside it, so the per-hit logic below agrees.
+const AMBIG = 0.15, DRIFT = 1.0;
+function wholeBarSnap(hs, grid) {
+  if (hs.length < 3) return;
+  const pts = []; for (let b = 0; b < 4; b++) for (const g of grid) pts.push(b * 4 + g); pts.push(16); pts.sort((a, b) => a - b);
+  const hits = [...hs].sort((a, b) => a.p - b.p);
+  const opts = hits.map(h => {
+    let k = pts.findIndex(x => x > h.p); if (k <= 0) k = 1; if (k < 0) k = pts.length - 1;
+    const lo = pts[k - 1], hi = pts[k], mid = (lo + hi) / 2, step = hi - lo;
+    const near = h.p - lo < hi - h.p ? lo : hi;
+    const fig = hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.7);
+    return Math.abs(h.p - mid) < AMBIG * step && !fig ? [lo, hi] : [near];
+  });
+  const cost = [], back = [];
+  opts.forEach((os, i) => {
+    cost[i] = []; back[i] = [];
+    os.forEach((g, j) => {
+      const d = hits[i].p - g;
+      if (!i) { cost[i][j] = Math.abs(d); back[i][j] = -1; return; }
+      let best = Infinity, bj = 0;
+      opts[i - 1].forEach((gp, jp) => { const c = cost[i - 1][jp] + DRIFT * Math.abs(d - (hits[i - 1].p - gp)); if (c < best) { best = c; bj = jp; } });
+      cost[i][j] = best + Math.abs(d); back[i][j] = bj;
+    });
+  });
+  let j = cost[hits.length - 1].indexOf(Math.min(...cost[hits.length - 1]));
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const os = opts[i];
+    if (os.length === 2) { const g = os[j], d = hits[i].p - g; hits[i].p = g + Math.sign(d) * Math.min(Math.abs(d), 0.1); }
+    j = back[i][j];
+  }
+}
+
 // ---- one bar -> cells ---------------------------------------------------------------------
 const TRIP4 = [0, 4 / 3, 8 / 3], TRIP8 = [0, 2 / 3, 4 / 3];
 const SPANS = { t4: 4, t8: 2, t16: 1, double: 1, flam: 1 };
@@ -277,6 +315,7 @@ export function barToPattern(hits, bar, swing) {
     return { t8, t4, h2, b4 }; };
   const isOff = q => nearest(q, grid).d > 0.25;                // q within the beat (grid is one beat; 2026-12-10 fix: tripFeel passed bar positions)
   const tripFeel = inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
+  if (!tripFeel) wholeBarSnap(inBar.filter(h => h.lane), grid);
   for (const [lane, hs] of Object.entries(lanes)) {
     const byBeat = [[], [], [], []];
     for (const h of hs) { const beat = Math.min(3, Math.max(0, Math.floor((h.p + 0.25) / 4))); byBeat[beat].push(h); }
