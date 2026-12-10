@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210h';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210h';
-import { detectGrid, barTimes } from './beats.js?b=20261210h';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210h';
-import { buildBank, bankFileName } from './bank.js?b=20261210h';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210h';
-import { oafHits, loadOaf } from './oaf.js?b=20261210h';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210h';
-import { denoise } from './denoise.js?b=20261210h';
-import { playability } from './playable.js?b=20261210h';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210h';
-import { percussionRoles, percParts } from './roles.js?b=20261210h';
-import { laneIcon } from './glyphs.js?b=20261210h';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210h';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210h';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210h';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210i';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210i';
+import { detectGrid, barTimes } from './beats.js?b=20261210i';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210i';
+import { buildBank, bankFileName } from './bank.js?b=20261210i';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210i';
+import { oafHits, loadOaf } from './oaf.js?b=20261210i';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210i';
+import { denoise } from './denoise.js?b=20261210i';
+import { playability } from './playable.js?b=20261210i';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210i';
+import { percussionRoles, percParts } from './roles.js?b=20261210i';
+import { laneIcon } from './glyphs.js?b=20261210i';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210i';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210i';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210i';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2132,10 +2132,17 @@ async function stopTake() {
 async function padTake(R) {
   const sr = audioCtx().sampleRate, step = R.beat / 4, loopSec = R.bar, loopN = Math.round(loopSec * sr);
   const hits = [], dev = [];
-  for (const T of R.taps) {
-    if (T < R.bar1 - step / 4) continue;                                            // count-in
-    const pass = Math.floor((T - R.bar1 + step / 4) / loopSec);
-    let pos = (T - R.bar1) / step; pos = ((pos + 0.25) % 16 + 16) % 16 - 0.25;
+  // 2026-12-10 (Matt): taps a little early still belong to this bar. Taps from 2 steps before the downbeat count;
+  // the take's lean (median offset from the nearest 16th, when under half a step) is taken out of every tap first,
+  // so a figure started early lands on beat 1 instead of wrapping to the bar's end.
+  const taps = R.taps.filter(T => T >= R.bar1 - 2 * step).map(T => (T - R.bar1) / step);
+  const offs = taps.map(q => q - Math.round(q)).sort((a, b) => a - b), lean = offs.length >= 3 && Math.abs(offs[offs.length >> 1]) < 0.5 ? offs[offs.length >> 1] : 0;
+  log(`Tap pad raw taps (16ths from the downbeat): ${taps.map(q => q.toFixed(2)).join(' ')}; lean ${lean.toFixed(2)}`);
+  for (const q of taps) {
+    let pos = q - lean;
+    if (pos < -0.25 && pos >= -1) pos = -0.2;                                      // still early for beat 1: on it
+    const pass = Math.floor((pos + 0.25) / 16), T = R.bar1 + pos * step;
+    pos = ((pos + 0.25) % 16 + 16) % 16 - 0.25;
     hits.push({ pos, lane: P.lane, levelDb: -12, pass, T });
     dev.push((pos - Math.round(pos)) * step * 1000);                               // ms from the nearest straight 16th
   }
@@ -2237,7 +2244,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10h';
+const BUILD = '2026-12-10i';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

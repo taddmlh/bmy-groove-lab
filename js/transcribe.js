@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210h';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210i';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -281,6 +281,27 @@ function wholeBarSnap(hs, grid, unit, ambig = AMBIG) {
   }
 }
 
+// ---- quick triplets (2026-12-10, Matt: three fast, even taps are a triplet, not a double plus a 16th) ---------
+// Three strokes on one drum, evenly spaced (the two gaps within 40% of each other), each gap 0.25-0.8 step: a 16th
+// triplet (t16, gaps < 0.5) or an 8th triplet (t8). The strokes are put on that triplet's exact points from the 16th
+// nearest the first (an 8th triplet from the nearest 8th), so the per-beat logic below reads them as one, and the
+// 32nd pass leaves them alone (h.fig).
+function quickTriplets(hs) {
+  const byLane = {};
+  for (const h of hs) (byLane[h.lane] = byLane[h.lane] || []).push(h);
+  for (const list of Object.values(byLane)) {
+    list.sort((a, b) => a.p - b.p);
+    for (let i = 0; i + 2 < list.length; i++) {
+      const [a, b, c] = [list[i], list[i + 1], list[i + 2]], g1 = b.p - a.p, g2 = c.p - b.p, g = (g1 + g2) / 2;
+      if (a.fig || g1 < 0.25 || g2 < 0.25 || g1 > 0.8 || g2 > 0.8 || Math.abs(g1 - g2) > 0.4 * g) continue;   // 0.8: tight 16ths stay 16ths
+      if (list[i + 3] && list[i + 3].p - c.p < 0.9 * g + 0.15) continue;          // part of a longer run: leave it
+      const t16 = g < 0.5, span = t16 ? 1 : 2, anchor = t16 ? Math.round(a.p) : Math.round(a.p / 2) * 2;
+      [a, b, c].forEach((h, k) => { h.p = Math.max(-0.2, anchor + k * span / 3); h.fig = true; });
+      i += 2;
+    }
+  }
+}
+
 // ---- 32nds first, then the most fitting BMY cell (2026-12-10, Matt: "quantise in 32nds first based on what is
 // played across that bar, and then map in the most appropriate way"). Straight bars only.
 // Step 1: take out the bar's lean (median offset from the 32nd grid), then put each hit on a 32nd, near-boundary
@@ -292,7 +313,7 @@ function wholeBarSnap(hs, grid, unit, ambig = AMBIG) {
 //   in-between note -> returned, written as a double masked "01" (the second 32nd only).
 function bar32(hs) {
   const near32 = p => Math.round(p * 2) / 2;
-  const cand = hs.filter(h => !hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.4));
+  const cand = hs.filter(h => !h.fig && !hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.4));
   if (cand.length < 2) return [];
   const devs = cand.map(h => h.p - near32(h.p)).sort((a, b) => a - b), lean = devs[Math.floor(devs.length / 2)];
   const raw = new Map(cand.map(h => [h, h.p]));
@@ -348,6 +369,7 @@ export function barToPattern(hits, bar, swing) {
     return { t8, t4, h2, b4 }; };
   const isOff = q => nearest(q, grid).d > 0.25;                // q within the beat (grid is one beat; 2026-12-10 fix: tripFeel passed bar positions)
   const tripFeel = inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
+  quickTriplets(inBar.filter(h => h.lane));
   let halves = [];
   if (!tripFeel) {
     if (sw.type === 'Off') halves = bar32(inBar.filter(h => h.lane));

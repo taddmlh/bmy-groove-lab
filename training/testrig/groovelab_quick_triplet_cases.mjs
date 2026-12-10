@@ -1,0 +1,10 @@
+import { barToPattern } from '/home/claude/repo/js/transcribe.js';
+const bar = { start: 0, end: 3, step: 3 / 16 };
+const test = (name, ps) => { const hits = ps.map(p => ({ time: p * bar.step, lane: 'snare', vel: 'n2', levelDb: -12, strength: 1 }));
+  const r = barToPattern(hits, bar, { type: 'Off', depth: 0 }); console.log(name.padEnd(28), '->', r.cells.map(c => c.step + (c.ornament ? ':' + c.ornament + (c.tripletPattern !== '111' ? '/' + c.tripletPattern : '') : '')).join(' '), r.notes.join('; ')); };
+test('t16 ruff at 0 (0.33 apart)', [0, 0.33, 0.67, 4, 8, 0+8.0, 12]);
+test('fast 3 at 0 (0.45 apart)', [0, 0.45, 0.9, 4, 8.0, 8.45, 8.9, 12]);
+test('fast 3 at 0 (0.5 apart)', [0, 0.5, 1.0, 4, 8, 8.5, 9.0, 12]);
+test('t8 at 0 (0.67 apart)', [0, 0.67, 1.33, 4, 8, 8.67, 9.33, 12]);
+test('early fast 3 (-0.3)', [-0.3, 0.2, 0.7, 4, 7.7, 8.2, 8.7, 12]);
+test('tight 16ths (0.85 apart)', [0, 4, 4.85, 5.7, 8, 12]);
