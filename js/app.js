@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210j';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210j';
-import { detectGrid, barTimes } from './beats.js?b=20261210j';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210j';
-import { buildBank, bankFileName } from './bank.js?b=20261210j';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210j';
-import { oafHits, loadOaf } from './oaf.js?b=20261210j';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210j';
-import { denoise } from './denoise.js?b=20261210j';
-import { playability } from './playable.js?b=20261210j';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210j';
-import { percussionRoles, percParts } from './roles.js?b=20261210j';
-import { laneIcon } from './glyphs.js?b=20261210j';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210j';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210j';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210j';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210k';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210k';
+import { detectGrid, barTimes } from './beats.js?b=20261210k';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210k';
+import { buildBank, bankFileName } from './bank.js?b=20261210k';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210k';
+import { oafHits, loadOaf } from './oaf.js?b=20261210k';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210k';
+import { denoise } from './denoise.js?b=20261210k';
+import { playability } from './playable.js?b=20261210k';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210k';
+import { percussionRoles, percParts } from './roles.js?b=20261210k';
+import { laneIcon } from './glyphs.js?b=20261210k';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210k';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210k';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210k';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1888,13 +1888,17 @@ function tapClockTime(e) {
   catch (err) { heard = ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0) + (ev - now) / 1000; }
   return heard - P.touchMs / 1000;
 }
-$('pPad').addEventListener('pointerdown', e => {
-  e.preventDefault();
+// iOS: touchstart, one tap per new finger (changedTouches), is the event that reliably arrives for every quick tap,
+// even with several fingers down (2026-12-10: the third tap of a fast triplet went missing with pointerdown).
+// pointerdown is kept for mouse and pencil. Each registered tap counts up on the pad while recording.
+function padTap(e) {
   const T = tapClockTime(e);
   try { audition(audioCtx(), P.lane, 'n2'); } catch (err) {}
   const el = $('pPad'); el.classList.add('hit'); clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('hit'), 90);
-  if (P.rec && P.rec.pad) P.rec.taps.push(T);
-});
+  if (P.rec && P.rec.pad) { P.rec.taps.push(T); el.dataset.n = P.rec.taps.length; }
+}
+$('pPad').addEventListener('touchstart', e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) padTap(e); }, { passive: false });
+$('pPad').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.preventDefault(); padTap(e); });
 
 // Tap tempo
 $('pTap').onclick = () => {
@@ -2079,7 +2083,7 @@ $('pRec').onclick = async () => {
       const t = ctx.currentTime;
       if (pad && t >= bar1 + C.bar + C.beat / 16 && P.rec) { stopTake(); return; }   // tap pad: one bar, then stop and play it back
       const left = Math.ceil((bar1 - t) / C.beat - 1e-6);
-      if (pad) $('pPad').textContent = t < bar1 ? (left <= 4 ? String(left) : '…') : 'Tap here';
+      if (pad) $('pPad').textContent = t < bar1 ? (left <= 4 ? String(left) : '…') : `Tap here · ${P.rec.taps.length} tap${P.rec.taps.length === 1 ? '' : 's'}`;
       const msg = t < bar1 ? (left > 4 ? 'Count-in starts on the next bar…' : `Count-in: ${left}`) : pad ? `Tap the pad: bar ${P.cur + 1}, beat ${Math.floor((t - bar1) / C.beat) + 1}. It stops after one bar and plays back.` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
       pStatus(msg);
     }, 100) };
@@ -2247,7 +2251,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10j';
+const BUILD = '2026-12-10k';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
