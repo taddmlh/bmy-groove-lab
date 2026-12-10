@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210s';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210t';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -355,7 +355,58 @@ const SPANS = { t4: 4, t8: 2, t16: 1, double: 1, flam: 1 };
 
 /** bar: {start, end, step}. A hit belongs to this bar from 1/4 step before its downbeat to 1/4 step before the next
  * (so a 32nd stroke at 15.5 stays here, an early downbeat at 15.8 goes to the next bar). Returns {cells, hatUseAlt, notes:[]}. */
-export function barToPattern(hits, bar, swing) {
+// ---- relative-timing read (2026-12-10, Matt: "look at the relative timing between the steps and across the full
+// pattern"). Instead of judging each stroke against the click, the whole bar is fitted at once:
+//   - a time stretch s (the player's tempo vs the click's, 0.88-1.14) and a shift o (where the player's "1" was),
+//   - then, beat by beat, the subdivision that explains that beat's strokes best: 16ths, 8th triplets (3 per beat),
+//     16th triplets (6 per beat) or 32nds, each a little more costly than the last,
+//     so a beat is only read as a finer figure when the gaps between its strokes really say so.
+// The strokes are then put on those exact points, so the mapping after it sees what was meant. Quick figures (3 even
+// fast strokes, a quick pair, flams) are ornaments on a note, not the pulse: they're left out of the fit, moved with
+// the same stretch and shift, and placed by the figure rules after. Returns a summary.
+const SUBS = [
+  { name: '16ths', g: 1, cost: 0 },
+  { name: '8th triplets', g: 4 / 3, cost: 1.2, trip: true },
+  { name: '16th triplets', g: 2 / 3, cost: 2.2, trip: true },
+  { name: '32nds', g: 0.5, cost: 2.6 },
+];
+const SIG = 0.09;                                              // steps: the timing spread a stroke's error is judged by
+function beatCost(qs, beat) {                                  // qs: stretched positions within this beat window
+  let best = null;
+  for (const sub of SUBS) {
+    let c = sub.cost; const pts = [];
+    for (const q of qs) {
+      const k = Math.round((q - beat * 4) / sub.g), pt = beat * 4 + k * sub.g;
+      c += Math.min(9, ((q - pt) / SIG) ** 2); pts.push(pt);
+    }
+    if (sub.cost && pts.every(pt => Math.abs(pt - Math.round(pt)) < 1e-6)) c = Infinity;   // nothing off the 16ths: plain 16ths explain it
+    if (!best || c < best.c) best = { c, sub, pts };
+  }
+  return best;
+}
+export function relativeRead(hs, orn = []) {
+  if (hs.length < 2) return null;
+  const ps = hs.map(h => h.p);
+  let best = null;
+  for (let s = 0.88; s <= 1.1401; s += 0.005) for (let o = -0.6; o <= 0.6001; o += 0.02) {
+    const q = ps.map(p => (p - o) * s);
+    if (Math.max(...q) > 15.75 || Math.min(...q) < -0.5) continue;
+    let c = 40 * Math.log(s) ** 2 * hs.length + 2 * o * o;            // a stretch or a shift has to earn its keep
+    const beats = [];
+    for (let b = 0; b < 4; b++) {
+      const idx = q.map((x, i) => i).filter(i => q[i] >= b * 4 - 0.5 && q[i] < b * 4 + 3.5);
+      if (!idx.length) continue;
+      const r = beatCost(idx.map(i => q[i]), b); c += r.c; beats.push({ b, idx, ...r });
+    }
+    if (!best || c < best.c) best = { c, s, o, beats };
+  }
+  if (!best) return null;
+  for (const bt of best.beats) bt.idx.forEach((i, k) => { hs[i].p = Math.max(-0.2, bt.pts[k]); });
+  for (const h of orn) h.p = Math.max(-0.2, (h.p - best.o) * best.s);
+  return { s: best.s, o: best.o, bpmRatio: best.s, beats: best.beats.map(bt => ({ beat: bt.b + 1, sub: bt.sub.name, trip: !!bt.sub.trip, n: bt.idx.length })) };
+}
+
+export function barToPattern(hits, bar, swing, opts = {}) {
   const sw = { type: swing.type, depth: swing.depth / 100 };
   const grid = gridFor(sw);
   const inBar = hits.filter(h => h.time >= bar.start - bar.step / 4 && h.time < bar.end - bar.step / 4)
@@ -389,16 +440,25 @@ export function barToPattern(hits, bar, swing) {
     for (let o = -lim; o <= lim + 1e-9; o += 0.02) { const e = ps.reduce((t, p) => { const r = ((p - o) % g + g) % g; return t + Math.min(r, g - r); }, 0) / ps.length; if (e < best.e) best = { e, o }; }
     return best; };
   const laneHits = inBar.filter(h => h.lane), ps = laneHits.map(h => h.p);
-  let tripBar = false;
-  if (ps.length >= 4) {
+  let tripBar = false, rel = null;
+  if (opts.relative && sw.type === 'Off') {                                  // relative-timing read: replaces the grid tests below
+    quickTriplets(laneHits);
+    const isOrn = h => h.fig || laneHits.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.7);   // quick figures, pairs, flams
+    rel = relativeRead(laneHits.filter(h => !isOrn(h)), laneHits.filter(isOrn));
+    if (rel) { tripBar = rel.beats.some(x => x.trip);
+      notes.push(`Relative read: your tempo ${(100 * rel.s).toFixed(0)}% of the click, "1" ${rel.o >= 0 ? '+' : ''}${rel.o.toFixed(2)} step; ` + rel.beats.map(x => `beat ${x.beat} ${x.sub}`).join(', ')); }
+  }
+  if (!rel && ps.length >= 4) {
     const ft = fitGrid(ps, 2 / 3, 1 / 3), f32 = fitGrid(ps, 0.5, 0.25);   // leans within half a grid step: no wrap onto the next point
     const offs = ps.filter(p => { const q = p - ft.o, r = ((q % 1) + 1) % 1; return Math.min(r, 1 - r) > 0.25; }).length;
     if (ft.e < 0.09 && ft.e < 0.5 * f32.e && offs >= 3) { tripBar = true; for (const h of laneHits) h.p -= ft.o; }
   }
   const tripFeel = tripBar || inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
-  quickTriplets(inBar.filter(h => h.lane));
+  if (!rel) quickTriplets(inBar.filter(h => h.lane));
   let halves = [];
-  if (!tripFeel) {
+  if (rel) {                                                                  // already on exact points: only the in-between 32nds need writing as "01" doubles
+    if (!tripFeel) halves = bar32(inBar.filter(h => h.lane));
+  } else if (!tripFeel) {
     if (sw.type === 'Off') halves = bar32(inBar.filter(h => h.lane));
     else wholeBarSnap(inBar.filter(h => h.lane), grid);                     // under swing: the swung 16th grid, as before
   }

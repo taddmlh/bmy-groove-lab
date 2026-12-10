@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210s';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210s';
-import { detectGrid, barTimes } from './beats.js?b=20261210s';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210s';
-import { buildBank, bankFileName } from './bank.js?b=20261210s';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210s';
-import { oafHits, loadOaf } from './oaf.js?b=20261210s';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210s';
-import { denoise } from './denoise.js?b=20261210s';
-import { playability } from './playable.js?b=20261210s';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210s';
-import { percussionRoles, percParts } from './roles.js?b=20261210s';
-import { laneIcon } from './glyphs.js?b=20261210s';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210s';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210s';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210s';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210t';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210t';
+import { detectGrid, barTimes } from './beats.js?b=20261210t';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210t';
+import { buildBank, bankFileName } from './bank.js?b=20261210t';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210t';
+import { oafHits, loadOaf } from './oaf.js?b=20261210t';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210t';
+import { denoise } from './denoise.js?b=20261210t';
+import { playability } from './playable.js?b=20261210t';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210t';
+import { percussionRoles, percParts } from './roles.js?b=20261210t';
+import { laneIcon } from './glyphs.js?b=20261210t';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210t';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210t';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210t';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1235,11 +1235,12 @@ function buildPatterns(force) {
   for (const b of bars) {
     const old = S.patterns.get(b.i);
     if (old && old.edited && !force) continue;
-    S.patterns.set(b.i, { ...barToPattern(all, b, S.swing), edited: false });
+    S.patterns.set(b.i, { ...barToPattern(all, b, S.swing, { relative: localStorage.getItem('bmyGLRead') === 'rel' }), edited: false });
     // what was heard in this bar, in steps (for checking against the grid)
     const inBar = all.filter(h => h.time >= b.start - b.step / 4 && h.time < b.end - b.step / 4)
       .map(h => `${((h.time - b.start) / b.step).toFixed(2)} ${h.lane}${h.ghost ? '(ghost)' : ''} ${h.vel}`);
     log(`Bar ${barNo(b.i)} hits [step lane vel]: ` + inBar.join(', '));
+    for (const n of S.patterns.get(b.i).notes || []) if (/^Relative read/.test(n)) log(`Bar ${barNo(b.i)} ${n}`);
   }
   // side stick (timekeeper.sideSticks): when most of a region's snare hits are side sticks, its bars' snare lanes play
   // side stick (BMY's snare alt), except a bar whose own snares are mostly real snares (a fill, an accent bar)
@@ -1904,6 +1905,14 @@ function tapClockTime() {
 // iOS: touchstart, one tap per new finger (changedTouches), is the event that reliably arrives for every quick tap,
 // even with several fingers down (2026-12-10: the third tap of a fast triplet went missing with pointerdown).
 // pointerdown is kept for mouse and pencil. Each registered tap counts up on the pad while recording.
+const syncRead = () => document.querySelectorAll('#pRead button').forEach(b => b.classList.toggle('on', b.dataset.r === (localStorage.getItem('bmyGLRead') === 'rel' ? 'rel' : 'grid')));
+syncRead();
+document.querySelectorAll('#pRead button').forEach(b => b.onclick = () => {   // 2026-12-10: compare the two reads on the same take
+  localStorage.setItem('bmyGLRead', b.dataset.r); syncRead();
+  if (S.hits.length) { S.patterns = new Map(); buildPatterns(true); renderGrid(); redraw(); }
+  log(`Transcription read: ${b.dataset.r === 'rel' ? 'Relative (whole-bar timing)' : 'Grid'}`);
+  status(`Read: ${b.dataset.r === 'rel' ? 'Relative' : 'Grid'}. The pattern below is re-read from the same taps.`);
+});
 document.querySelectorAll('#pCount button').forEach(b => b.onclick = () => { if (P.rec) return; P.countIn = b.dataset.c; savePerfPrefs(); showPerf(); });
 // Taps count-in (2026-12-10, as BMY Live Pads "Taps"): 4 taps on the pad set the tempo (average of the 3 gaps) and
 // the downbeat (where a 5th tap would fall). Not recorded. A gap over 2 s starts the count again.
@@ -2310,7 +2319,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10s';
+const BUILD = '2026-12-10t';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
