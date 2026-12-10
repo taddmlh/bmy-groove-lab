@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210o';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210o';
-import { detectGrid, barTimes } from './beats.js?b=20261210o';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210o';
-import { buildBank, bankFileName } from './bank.js?b=20261210o';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210o';
-import { oafHits, loadOaf } from './oaf.js?b=20261210o';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210o';
-import { denoise } from './denoise.js?b=20261210o';
-import { playability } from './playable.js?b=20261210o';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210o';
-import { percussionRoles, percParts } from './roles.js?b=20261210o';
-import { laneIcon } from './glyphs.js?b=20261210o';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210o';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210o';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210o';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210p';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210p';
+import { detectGrid, barTimes } from './beats.js?b=20261210p';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210p';
+import { buildBank, bankFileName } from './bank.js?b=20261210p';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210p';
+import { oafHits, loadOaf } from './oaf.js?b=20261210p';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210p';
+import { denoise } from './denoise.js?b=20261210p';
+import { playability } from './playable.js?b=20261210p';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210p';
+import { percussionRoles, percParts } from './roles.js?b=20261210p';
+import { laneIcon } from './glyphs.js?b=20261210p';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210p';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210p';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210p';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2164,6 +2164,7 @@ async function padTake(R) {
   if (qs.some((q, k) => Math.abs(q - (taps[k] - lean)) > 1e-9)) log(`Tap pad: an early figure moved onto beat 1: ${qs.map(q => q.toFixed(2)).join(' ')}`);
   for (const q of qs) {
     let pos = q;
+    if (pos < -0.25 && pos >= -0.5) pos = -0.2;                                    // a lone tap nearer the downbeat than the 16th before it: beat 1 (2026-12-10: wrapped to the bar's end)
     const pass = Math.floor((pos + 0.25) / 16), T = R.bar1 + pos * step;
     pos = ((pos + 0.25) % 16 + 16) % 16 - 0.25;
     hits.push({ pos, lane: P.lane, levelDb: -12, pass, T });
@@ -2270,7 +2271,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10o';
+const BUILD = '2026-12-10p';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
