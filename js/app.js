@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210e';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210e';
-import { detectGrid, barTimes } from './beats.js?b=20261210e';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210e';
-import { buildBank, bankFileName } from './bank.js?b=20261210e';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210e';
-import { oafHits, loadOaf } from './oaf.js?b=20261210e';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210e';
-import { denoise } from './denoise.js?b=20261210e';
-import { playability } from './playable.js?b=20261210e';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210e';
-import { percussionRoles, percParts } from './roles.js?b=20261210e';
-import { laneIcon } from './glyphs.js?b=20261210e';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210e';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210e';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210e';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210f';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210f';
+import { detectGrid, barTimes } from './beats.js?b=20261210f';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210f';
+import { buildBank, bankFileName } from './bank.js?b=20261210f';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210f';
+import { oafHits, loadOaf } from './oaf.js?b=20261210f';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210f';
+import { denoise } from './denoise.js?b=20261210f';
+import { playability } from './playable.js?b=20261210f';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210f';
+import { percussionRoles, percParts } from './roles.js?b=20261210f';
+import { laneIcon } from './glyphs.js?b=20261210f';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210f';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210f';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210f';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2071,11 +2071,13 @@ $('pRec').onclick = async () => {
     if (P.clock && Math.abs(P.clock.bpm - P.bpm) > 1e-6) stopClock();   // tempo changed
     let C = P.clock, bar1;
     if (!C) { C = startClock(); bar1 = C.t0 + C.bar; }                 // count-in bar
-    else { const k = Math.ceil((recStart + 0.25 - C.t0) / C.bar); bar1 = C.t0 + k * C.bar; }   // next bar line (at least 0.25 s away)
+    else { const k = Math.ceil((recStart + 0.05 - C.t0) / C.bar); bar1 = C.t0 + (k + 1) * C.bar; }   // click on: wait for the next bar line, then a 4-beat count-in (2026-12-10)
     P.rec = { r, pad, taps: [], recStart, bar1, C, timer: setInterval(() => {
       const t = ctx.currentTime;
       if (pad && t >= bar1 + C.bar + C.beat / 16 && P.rec) { stopTake(); return; }   // tap pad: one bar, then stop and play it back
-      const msg = t < bar1 ? `Get ready… ${Math.min(4, Math.ceil((bar1 - t) / C.beat))}` : pad ? `Tap the pad: bar ${P.cur + 1}, beat ${Math.floor((t - bar1) / C.beat) + 1}. It stops after one bar and plays back.` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
+      const left = Math.ceil((bar1 - t) / C.beat - 1e-6);
+      if (pad) $('pPad').textContent = t < bar1 ? (left <= 4 ? String(left) : '…') : 'Tap here';
+      const msg = t < bar1 ? (left > 4 ? 'Count-in starts on the next bar…' : `Count-in: ${left}`) : pad ? `Tap the pad: bar ${P.cur + 1}, beat ${Math.floor((t - bar1) / C.beat) + 1}. It stops after one bar and plays back.` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
       pStatus(msg);
     }, 100) };
     $('pRec').classList.add('on'); $('pRec').textContent = '■ Stop'; showPerf();
@@ -2085,6 +2087,7 @@ async function stopTake() {
   const R = P.rec; P.rec = null; clearInterval(R.timer);
   const C = R.C; R.beat = C.beat; R.bar = C.bar;                              // the click keeps running
   $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take';
+  $('pPad').textContent = 'Tap here';
   if (R.pad) return padTake(R);
   const { mono, frame0 } = micClose(R.r);
   const sr = audioCtx().sampleRate, tOf = i => (frame0 + i) / sr;          // recording sample -> audio clock
@@ -2231,7 +2234,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10e';
+const BUILD = '2026-12-10f';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
