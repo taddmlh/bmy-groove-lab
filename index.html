@@ -46,6 +46,10 @@ input[type=number]{width:96px;text-align:right}
 .tempo{display:inline-flex;gap:5px;align-items:center}
 .recent{position:absolute;top:calc(env(safe-area-inset-top) + 56px);left:10px;z-index:20;width:min(600px,94vw);max-height:62vh;overflow:auto;background:#121318;border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 12px 40px rgba(0,0,0,.65)}
 .recent h3{margin:4px 8px 8px;font-size:15px;font-weight:600}
+.pPad{display:block;width:100%;height:clamp(200px,34vh,420px);margin-top:10px;border-radius:14px;font-size:20px;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;background:#2a2f3a}
+.pPad.hit{background:var(--acc);color:#000}
+.pPad.hidden{display:none}
+.perf.padmode{max-height:88vh}
 .recent .item{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:10px}
 .recent .item:hover{background:#1a1c22}
 .recent .meta{flex:1;min-width:0}.recent .meta b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -176,9 +180,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
   #app:not([data-tab=perform]) .perf{display:none}
   #app[data-tab=perform] .perf{display:flex;flex-direction:column}
   .perf h3{font-size:14px}
-  .pPad{display:block;width:100%;height:160px;margin-top:10px;border-radius:14px;font-size:20px;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;background:#2a2f3a}
-  .pPad.hit{background:var(--acc);color:#000}
-  .pPad.hidden{display:none}
   .perf .bar{gap:8px 10px}
   .perf input[type=range]{flex:1 1 auto}
   .perf .grp:last-child{flex:1 1 auto}
@@ -240,7 +241,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
       <select id="pLane" aria-label="Lane"></select>
       <span id="pTeachBox" class="hidden"><span id="pSounds"></span></span>
     </div>
-    <button id="pPad" class="pPad hidden" aria-label="Tap pad">Tap here</button>
     <div class="bar lvlrow" id="pLvlRow" style="margin-top:8px">
       <span class="label">Input</span>
       <button class="lvl idle" id="pLvl" title="Tap to check the input level"><i></i><b></b><em>Tap to check level</em></button>
@@ -248,6 +248,7 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
       <span class="grp gainGrp"><span class="label">Gain</span><input id="pGain" type="range" min="-12" max="24" step="1" value="0" aria-label="Input gain"><span id="pGainV" class="label gainV">0 dB</span></span>
     </div>
     <div id="pStatus" class="foot">Headphones give the cleanest takes; with the speaker, the click is measured and ignored.</div>
+    <button id="pPad" class="pPad hidden" aria-label="Tap pad">Tap here</button>
     <div class="bar precbar" style="margin-top:8px">
       <button id="pRec" class="primary" style="min-width:130px">● Record take</button><button id="pPlay" disabled title="Loop the selected pattern in time with the click">▶︎ Play</button>
       <button id="pUndo" disabled>Undo layer</button><button id="pDelPat" disabled title="Delete the selected pattern and all its layers">Delete pattern</button><button id="pClear" disabled>Clear</button>
@@ -369,6 +370,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     <button data-tab="perform" aria-selected="false"><b>●</b>Perform</button>
   </nav>
 </div>
-<script type="module" src="js/app.js?b=20261210d"></script>
+<script type="module" src="js/app.js?b=20261210e"></script>
 </body>
 </html>

@@ -23,8 +23,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await p.evaluate(() => { document.getElementById('pBpm').value = 120; document.getElementById('pBpm').dispatchEvent(new Event('change')); document.getElementById('pBpm').dispatchEvent(new Event('input')); });
   await p.click('#pRec'); await wait(2700);           // count-in (1 bar at 120 = 2 s) + start
   for (let k = 0; k < 16; k++) { await p.evaluate(() => document.getElementById('pPad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await wait(250); }
-  await p.click('#pRec'); await wait(3000);
+  await wait(1500);
   console.log(await p.evaluate(() => document.getElementById('pStatus').textContent));
+  await p.setViewport({ width: 1180, height: 820 }); await p.click('#perfBtn'); await wait(800); await p.screenshot({ path: '/tmp/gltest/pad.png' });
   console.log(await p.evaluate(() => (localStorage.getItem('bmyGLLog') || '').split('\n').slice(-3).join('\n')));
   await b.close();
 })();

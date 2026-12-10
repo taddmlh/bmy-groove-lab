@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210d';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210d';
-import { detectGrid, barTimes } from './beats.js?b=20261210d';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210d';
-import { buildBank, bankFileName } from './bank.js?b=20261210d';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210d';
-import { oafHits, loadOaf } from './oaf.js?b=20261210d';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210d';
-import { denoise } from './denoise.js?b=20261210d';
-import { playability } from './playable.js?b=20261210d';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210d';
-import { percussionRoles, percParts } from './roles.js?b=20261210d';
-import { laneIcon } from './glyphs.js?b=20261210d';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210d';
-import { renderRegion, loadKit, audition, laneSound, KITS, setOneShotSounds } from './synth.js?b=20261210d';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210d';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210e';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210e';
+import { detectGrid, barTimes } from './beats.js?b=20261210e';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210e';
+import { buildBank, bankFileName } from './bank.js?b=20261210e';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210e';
+import { oafHits, loadOaf } from './oaf.js?b=20261210e';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210e';
+import { denoise } from './denoise.js?b=20261210e';
+import { playability } from './playable.js?b=20261210e';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210e';
+import { percussionRoles, percParts } from './roles.js?b=20261210e';
+import { laneIcon } from './glyphs.js?b=20261210e';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210e';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210e';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210e';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -131,7 +131,24 @@ function drawWave(c, mono, color, extracted) {
     }
   }
   drawOverlays(g, w, h, dpr);
+  if (c.id === (S.perf ? 'wDrums' : S.activeSep === 'bmy' ? 'wDrumsB' : 'wDrums')) drawMappedHits(g, w, h, dpr);
   if (c.id === gripLane() && S.sel && !S.locked && selIsBars()) drawShiftGrip(g, w, h, dpr);
+}
+// Where the transcription puts each hit (2026-12-10, Matt): a tick per pattern note on the lane it was transcribed
+// from, at the time BMY would play it (swing, triplets, doubles, flams), to compare with the waveform's real hits.
+function drawMappedHits(g, w, h, dpr) {
+  if (!S.patterns || !S.patterns.size || !S.bars) return;
+  const viewEnd = S.view.start + w / dpr / S.view.pps;
+  g.fillStyle = 'rgba(91,224,255,.95)';
+  for (const [i, pat] of S.patterns) {
+    const bar = S.bars[i]; if (!bar || bar.end < S.view.start || bar.start > viewEnd) continue;
+    for (const e of patternEvents(pat, S.swing)) {
+      if (e.scale && e.scale < 0.5) continue;                      // flam grace notes: keep the marks readable
+      const x = tToX(bar.start + e.step * bar.step + (e.ms || 0) / 1000, w, dpr);
+      g.fillRect(Math.round(x), 0, Math.max(1, dpr), h * 0.22);
+      g.beginPath(); g.moveTo(x - 4 * dpr, 0); g.lineTo(x + 4 * dpr, 0); g.lineTo(x, 7 * dpr); g.fill();
+    }
+  }
 }
 // bottom handle on the lowest lane shown (Drums B, Drums A or Song, 2026-12-10: hiding both drum rows hid it):
 // drag to move the whole bar (start and end together, tempo unchanged)
@@ -1830,7 +1847,7 @@ function showPerf() {
   if ($('pDelPat').dataset.arm !== String(P.cur)) { $('pDelPat').textContent = 'Delete pattern'; delete $('pDelPat').dataset.arm; }
   document.querySelectorAll('#pMode button').forEach(b => b.classList.toggle('on', b.dataset.m === P.mode));
   $('pLane').classList.toggle('hidden', P.mode === 'beatbox'); $('pTeachBox').classList.toggle('hidden', P.mode !== 'beatbox');
-  $('pPad').classList.toggle('hidden', P.mode !== 'pad'); $('pLvlRow').classList.toggle('hidden', P.mode === 'pad');
+  $('pPad').classList.toggle('hidden', P.mode !== 'pad'); $('perf').classList.toggle('padmode', P.mode === 'pad'); $('pLvlRow').classList.toggle('hidden', P.mode === 'pad');
   if (!$('pLane').options.length) $('pLane').innerHTML = LANES.map(l => `<option value="${l.role}">${l.name}</option>`).join('');
   $('pLane').value = P.lane;
   $('pSounds').innerHTML = P.sounds.map((x, i) => `<span class="sound ${x.centroid ? 'ok' : ''}"><b>${esc(x.name)}</b>
@@ -2057,7 +2074,8 @@ $('pRec').onclick = async () => {
     else { const k = Math.ceil((recStart + 0.25 - C.t0) / C.bar); bar1 = C.t0 + k * C.bar; }   // next bar line (at least 0.25 s away)
     P.rec = { r, pad, taps: [], recStart, bar1, C, timer: setInterval(() => {
       const t = ctx.currentTime;
-      const msg = t < bar1 ? `Get ready… ${Math.min(4, Math.ceil((bar1 - t) / C.beat))}` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
+      if (pad && t >= bar1 + C.bar + C.beat / 16 && P.rec) { stopTake(); return; }   // tap pad: one bar, then stop and play it back
+      const msg = t < bar1 ? `Get ready… ${Math.min(4, Math.ceil((bar1 - t) / C.beat))}` : pad ? `Tap the pad: bar ${P.cur + 1}, beat ${Math.floor((t - bar1) / C.beat) + 1}. It stops after one bar and plays back.` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
       pStatus(msg);
     }, 100) };
     $('pRec').classList.add('on'); $('pRec').textContent = '■ Stop'; showPerf();
@@ -2213,7 +2231,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10d';
+const BUILD = '2026-12-10e';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
