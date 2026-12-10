@@ -1,0 +1,12 @@
+import { barToPattern } from '/home/claude/repo/js/transcribe.js';
+const bar = { start: 0, end: 3, step: 3 / 16 };
+const test = (name, ps) => { const hits = ps.map(p => ({ time: p * bar.step, lane: 'snare', vel: 'n2', levelDb: -12, strength: 1 }));
+  const r = barToPattern(hits, bar, { type: 'Off', depth: 0 }); console.log(name, '->', r.cells.map(c => c.step + (c.ornament ? ':' + c.ornament : '')).join(' ')); };
+test('Matt example   ', [0.0, 2.04, 3.95, 5.92, 6.76, 7.67, 9.58, 11.5]);
+test('on the grid    ', [0, 2, 4, 6, 8, 10, 12, 14]);
+test('rushing evenly ', [0, 1.6, 3.5, 5.45, 7.5, 9.5]);
+test('lone ambiguous ', [0, 4, 6.5, 8, 12]);
+test('double kept    ', [0, 4, 4.5, 8, 12]);
+test('one late 32nd  ', [0, 2, 4, 6, 8, 10.5, 12, 14]);
+test('t4 triplet     ', [0, 1.33, 2.67, 4, 8, 12]);
+test('flam           ', [0, 3.9, 4, 8, 12]);

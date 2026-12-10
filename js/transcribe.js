@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210g';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210h';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -251,16 +251,16 @@ export function detectSwing(hits, bars) {
 // point, and hits in a figure (another stroke on the same lane within 0.7 step: doubles, flams, ruffs), keep their
 // nearest point. The chosen side is written back as a position just inside it, so the per-hit logic below agrees.
 const AMBIG = 0.15, DRIFT = 1.0;
-function wholeBarSnap(hs, grid) {
-  if (hs.length < 3) return;
-  const pts = []; for (let b = 0; b < 4; b++) for (const g of grid) pts.push(b * 4 + g); pts.push(16); pts.sort((a, b) => a - b);
+function wholeBarSnap(hs, grid, unit, ambig = AMBIG) {
+  if (hs.length < (unit ? 1 : 3)) return;
+  let pts = unit ? grid : []; if (!unit) { for (let b = 0; b < 4; b++) for (const g of grid) pts.push(b * 4 + g); pts.push(16); pts.sort((a, b) => a - b); }
   const hits = [...hs].sort((a, b) => a.p - b.p);
   const opts = hits.map(h => {
     let k = pts.findIndex(x => x > h.p); if (k <= 0) k = 1; if (k < 0) k = pts.length - 1;
     const lo = pts[k - 1], hi = pts[k], mid = (lo + hi) / 2, step = hi - lo;
     const near = h.p - lo < hi - h.p ? lo : hi;
     const fig = hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.7);
-    return Math.abs(h.p - mid) < AMBIG * step && !fig ? [lo, hi] : [near];
+    return Math.abs(h.p - mid) < ambig * step && !fig ? [lo, hi] : [near];
   });
   const cost = [], back = [];
   opts.forEach((os, i) => {
@@ -276,9 +276,42 @@ function wholeBarSnap(hs, grid) {
   let j = cost[hits.length - 1].indexOf(Math.min(...cost[hits.length - 1]));
   for (let i = hits.length - 1; i >= 0; i--) {
     const os = opts[i];
-    if (os.length === 2) { const g = os[j], d = hits[i].p - g; hits[i].p = g + Math.sign(d) * Math.min(Math.abs(d), 0.1); }
+    if (os.length === 2) { const g = os[j], d = hits[i].p - g; hits[i].p = g + Math.sign(d) * Math.min(Math.abs(d), 0.1 * (unit || 1)); }
     j = back[i][j];
   }
+}
+
+// ---- 32nds first, then the most fitting BMY cell (2026-12-10, Matt: "quantise in 32nds first based on what is
+// played across that bar, and then map in the most appropriate way"). Straight bars only.
+// Step 1: take out the bar's lean (median offset from the 32nd grid), then put each hit on a 32nd, near-boundary
+//   hits decided together (whole-bar Viterbi). Strokes with another on the same drum within 0.4 step (flams, ruffs)
+//   are left to the per-beat logic. (Bars with a triplet feel never come here: barToPattern checks first.)
+// Step 2: on a 16th -> that 16th. A 32nd with a hit on the same drum on the 16th before it -> left at x.5 (a double).
+//   Lone in-between 32nds: if they make up a run (2+, and at least half the hits from the first of them on), that's
+//   the player drifting -> all go to 16ths, sides chosen together (wholeBarSnap). Otherwise each is a deliberate
+//   in-between note -> returned, written as a double masked "01" (the second 32nd only).
+function bar32(hs) {
+  const near32 = p => Math.round(p * 2) / 2;
+  const cand = hs.filter(h => !hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.4));
+  if (cand.length < 2) return [];
+  const devs = cand.map(h => h.p - near32(h.p)).sort((a, b) => a - b), lean = devs[Math.floor(devs.length / 2)];
+  const raw = new Map(cand.map(h => [h, h.p]));
+  for (const h of cand) h.p -= lean;
+  const g32 = []; for (let k = 0; k <= 32; k++) g32.push(k / 2);
+  wholeBarSnap(cand, g32, 0.5);                                              // near-boundary 32nds decided together
+  for (const h of cand) h.p = Math.max(-0.25, near32(h.p));
+  const lone = cand.filter(h => h.p % 1 !== 0 && !hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - (h.p - 0.5)) < 0.3 && raw.get(h) - (raw.get(o) ?? o.p) < 0.7));   // a double: played ~half a step apart
+  if (!lone.length) return [];
+  const sorted = [...hs].sort((a, b) => a.p - b.p), from = sorted.indexOf(lone.reduce((a, b) => a.p < b.p ? a : b));
+  const drift = lone.length >= 2 && lone.length >= (sorted.length - from) / 2;
+  if (drift) {                                                               // the player drifting: to 16ths, together
+    for (const h of lone) h.p = raw.get(h) - lean;
+    const pts = []; for (let k = 0; k <= 16; k++) pts.push(k);
+    wholeBarSnap(lone, pts, 1, 0.5);
+    for (const h of lone) h.p = Math.round(h.p);
+    return [];
+  }
+  return lone;
 }
 
 // ---- one bar -> cells ---------------------------------------------------------------------
@@ -315,7 +348,12 @@ export function barToPattern(hits, bar, swing) {
     return { t8, t4, h2, b4 }; };
   const isOff = q => nearest(q, grid).d > 0.25;                // q within the beat (grid is one beat; 2026-12-10 fix: tripFeel passed bar positions)
   const tripFeel = inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
-  if (!tripFeel) wholeBarSnap(inBar.filter(h => h.lane), grid);
+  let halves = [];
+  if (!tripFeel) {
+    if (sw.type === 'Off') halves = bar32(inBar.filter(h => h.lane));
+    else wholeBarSnap(inBar.filter(h => h.lane), grid);                     // under swing: the swung 16th grid, as before
+  }
+  for (const h of halves) { const a = lanes[h.lane === 'ride' ? 'closedHat' : h.lane]; if (a) a.splice(a.indexOf(h), 1); }
   for (const [lane, hs] of Object.entries(lanes)) {
     const byBeat = [[], [], [], []];
     for (const h of hs) { const beat = Math.min(3, Math.max(0, Math.floor((h.p + 0.25) / 4))); byBeat[beat].push(h); }
@@ -400,6 +438,10 @@ export function barToPattern(hits, bar, swing) {
   const multi = c => c.ornament === 't4' || c.ornament === 't8' || c.ornament === 't16';
   const out = cells.filter(c => multi(c) || !cells.some(t => multi(t) && t.lane === c.lane && c.step >= t.step && c.step < t.step + SPANS[t.ornament]));
   out.sort((a, b) => a.step - b.step || LANES.findIndex(l => l.role === a.lane) - LANES.findIndex(l => l.role === b.lane));
+  for (const h of halves) {                                                  // a lone in-between 32nd: BMY's double masked "01"
+    const lane = h.lane === 'ride' ? 'closedHat' : h.lane, step = Math.floor(h.p);
+    if (step >= 0 && step < 16 && !out.some(c => c.lane === lane && c.step === step)) out.push({ lane, step, velocity: h.vel, ornament: 'double', tripletPattern: '010' });
+  }
   return { cells: out, hatUseAlt: rideBar ? 1 : 0, notes };
 }
 

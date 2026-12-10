@@ -1,5 +1,5 @@
 // Tiny drum synth for auditioning a BMY-style pattern (not a kit: just enough to check timing).
-import { VEL_MIDI } from './transcribe.js?b=20261210g';
+import { VEL_MIDI } from './transcribe.js?b=20261210h';
 const SR = 44100;
 
 const voices = {};
@@ -52,8 +52,9 @@ export function patternEvents(pattern, swing) {
       const vels = [c.velocity, c.note2Velocity || c.velocity, c.note3Velocity || c.velocity];
       for (let k = 0; k < 3; k++) if (bits[k] === '1') ev.push({ voice: lane, lane: kitLane, step: c.step + k * span / 3, vel: vels[k] });
     } else if (c.ornament === 'double') {        // BMY: main x0.85, second stroke half a step later x0.95
-      ev.push({ voice: lane, lane: kitLane, step: swingStep(c.step), vel: c.velocity, scale: 0.85 });
-      ev.push({ voice: lane, lane: kitLane, step: swingStep(c.step) + 0.5, vel: c.velocity, scale: 0.95 });
+      const bits = c.tripletPattern || '111';      // "010" = BMY's "01": the second 32nd only, at the cell's own velocity
+      if (bits[0] !== '0' || bits[1] === '0') ev.push({ voice: lane, lane: kitLane, step: swingStep(c.step), vel: c.velocity, scale: 0.85 });
+      if (bits[1] !== '0') ev.push({ voice: lane, lane: kitLane, step: swingStep(c.step) + 0.5, vel: c.velocity, scale: bits[0] === '0' ? 1 : 0.95 });
     } else if (c.ornament === 'flam') {          // BMY: grace 22 ms before, x0.33
       ev.push({ voice: lane, lane: kitLane, step: swingStep(c.step), vel: c.velocity });
       ev.push({ voice: lane, lane: kitLane, step: swingStep(c.step), ms: -22, vel: c.velocity, scale: 0.33 });
