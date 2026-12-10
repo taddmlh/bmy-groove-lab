@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210t';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210t';
-import { detectGrid, barTimes } from './beats.js?b=20261210t';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210t';
-import { buildBank, bankFileName } from './bank.js?b=20261210t';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210t';
-import { oafHits, loadOaf } from './oaf.js?b=20261210t';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210t';
-import { denoise } from './denoise.js?b=20261210t';
-import { playability } from './playable.js?b=20261210t';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210t';
-import { percussionRoles, percParts } from './roles.js?b=20261210t';
-import { laneIcon } from './glyphs.js?b=20261210t';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210t';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210t';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210t';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210u';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210u';
+import { detectGrid, barTimes } from './beats.js?b=20261210u';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210u';
+import { buildBank, bankFileName } from './bank.js?b=20261210u';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210u';
+import { oafHits, loadOaf } from './oaf.js?b=20261210u';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210u';
+import { denoise } from './denoise.js?b=20261210u';
+import { playability } from './playable.js?b=20261210u';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210u';
+import { percussionRoles, percParts } from './roles.js?b=20261210u';
+import { laneIcon } from './glyphs.js?b=20261210u';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210u';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210u';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210u';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2210,15 +2210,24 @@ async function padTake(R) {
     if (j > i && qs[j] >= -1) { const sh = -qs[i]; for (let k = i; k <= j; k++) qs[k] += sh; break; }   // runs into (or ends within a 16th of) the downbeat
   }
   if (qs.some((q, k) => Math.abs(q - (taps[k] - lean)) > 1e-9)) log(`Tap pad: an early figure moved onto beat 1: ${qs.map(q => q.toFixed(2)).join(' ')}`);
+  // 2026-12-10 (Matt): a take whose first stroke is early (up to half a step) moves right as a whole, so that stroke
+  // is on the downbeat and the rest keep their spacing; the bar stays one bar long. (Before: the early stroke was
+  // clamped just before the downbeat, the rest stayed put, and its sound wrapped to the bar's end.)
+  const early = qs.filter(q => q >= -0.5 && q < 0), sh = early.length ? -Math.min(...early) : 0;
+  if (sh) { for (let k = 0; k < qs.length; k++) qs[k] += sh; log(`Tap pad: take moved ${sh.toFixed(2)} step later so its first stroke is on beat 1`); }
   for (const q of qs) {
     let pos = q;
-    if (pos < -0.25 && pos >= -0.5) pos = -0.2;                                    // a lone tap nearer the downbeat than the 16th before it: beat 1 (2026-12-10: wrapped to the bar's end)
     const pass = Math.floor((pos + 0.25) / 16), T = R.bar1 + pos * step;
     pos = ((pos + 0.25) % 16 + 16) % 16 - 0.25;
     hits.push({ pos, lane: P.lane, levelDb: -12, pass, T });
     dev.push((pos - Math.round(pos)) * step * 1000);                               // ms from the nearest straight 16th
   }
   if (!hits.length) { pStatus('No taps in that take: nothing added.'); showPerf(); return; }
+  // 2026-12-10 (Matt): a take whose first stroke is early moves right as a whole, so that stroke is on the downbeat
+  // and the rest keep their spacing; the bar stays one bar long (anything pushed past its end wraps, as a loop does).
+  // Before this, an early first stroke was kept just before the downbeat and its sound wrapped to the bar's end.
+  const first = Math.min(...hits.map(h => h.pos));
+  if (first < 0) { for (const h of hits) h.pos = ((h.pos - first + 0.25) % 16 + 16) % 16 - 0.25; log(`Tap pad: take moved ${(-first).toFixed(2)} step later so its first stroke is on beat 1`); }
   const played = [...new Set(hits.map(h => h.pass))];
   // the kit sound at each exact tap time, folded into the loop; cut to 60 ms (2026-12-10: a full snare's ring blurred
   // quick taps into one blob on the waveform and in playback, so taps looked and sounded lost)
@@ -2319,7 +2328,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10t';
+const BUILD = '2026-12-10u';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
