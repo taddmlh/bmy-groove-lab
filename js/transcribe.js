@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210a';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210b';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -266,8 +266,8 @@ export function barToPattern(hits, bar, swing) {
   const nearTrip = q => { const b4 = Math.floor((q + 0.25) / 4) * 4, h2 = Math.floor((q + 0.25) / 2) * 2;
     const t8 = Math.min(...TRIP8.map(t => Math.abs(q - h2 - t))), t4 = Math.min(...TRIP4.map(t => Math.abs(q - b4 - t)));
     return { t8, t4, h2, b4 }; };
-  const isOff = q => nearest(q, grid).d > 0.25;
-  const tripFeel = inBar.filter(h => h.lane && isOff(h.p) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
+  const isOff = q => nearest(q, grid).d > 0.25;                // q within the beat (grid is one beat; 2026-12-10 fix: tripFeel passed bar positions)
+  const tripFeel = inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
   for (const [lane, hs] of Object.entries(lanes)) {
     const byBeat = [[], [], [], []];
     for (const h of hs) { const beat = Math.min(3, Math.max(0, Math.floor((h.p + 0.25) / 4))); byBeat[beat].push(h); }
