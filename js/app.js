@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210i';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210i';
-import { detectGrid, barTimes } from './beats.js?b=20261210i';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210i';
-import { buildBank, bankFileName } from './bank.js?b=20261210i';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210i';
-import { oafHits, loadOaf } from './oaf.js?b=20261210i';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210i';
-import { denoise } from './denoise.js?b=20261210i';
-import { playability } from './playable.js?b=20261210i';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210i';
-import { percussionRoles, percParts } from './roles.js?b=20261210i';
-import { laneIcon } from './glyphs.js?b=20261210i';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210i';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210i';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210i';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210j';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210j';
+import { detectGrid, barTimes } from './beats.js?b=20261210j';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210j';
+import { buildBank, bankFileName } from './bank.js?b=20261210j';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210j';
+import { oafHits, loadOaf } from './oaf.js?b=20261210j';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210j';
+import { denoise } from './denoise.js?b=20261210j';
+import { playability } from './playable.js?b=20261210j';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210j';
+import { percussionRoles, percParts } from './roles.js?b=20261210j';
+import { laneIcon } from './glyphs.js?b=20261210j';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210j';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210j';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210j';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -2148,7 +2148,10 @@ async function padTake(R) {
   }
   if (!hits.length) { pStatus('No taps in that take: nothing added.'); showPerf(); return; }
   const played = [...new Set(hits.map(h => h.pass))];
-  const snd = laneSound(P.lane, 'n2'), audio = new Float32Array(loopN);           // the kit sound at each exact tap time, folded into the loop
+  // the kit sound at each exact tap time, folded into the loop; cut to 60 ms (2026-12-10: a full snare's ring blurred
+  // quick taps into one blob on the waveform and in playback, so taps looked and sounded lost)
+  const full = laneSound(P.lane, 'n2'), cut = Math.min(full.length, Math.round(0.06 * sr)), snd = full.slice(0, cut), audio = new Float32Array(loopN);
+  for (let i = 0; i < cut; i++) snd[i] *= Math.pow(1 - i / cut, 2);
   for (const h of hits) { const o = Math.round(((h.pos + 16) % 16) * step * sr) % loopN; for (let i = 0; i < snd.length; i++) audio[(o + i) % loopN] += snd[i]; }
   hits.forEach(h => { h.pos += 16 * P.cur; delete h.pass; delete h.T; });
   P.takes.push({ id: Date.now(), hits, audio, lanes: [P.lane], bpm: P.bpm, pat: P.cur });
@@ -2244,7 +2247,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10i';
+const BUILD = '2026-12-10j';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
