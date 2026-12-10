@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210r';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210s';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -382,7 +382,20 @@ export function barToPattern(hits, bar, swing) {
     const t8 = Math.min(...TRIP8.map(t => Math.abs(q - h2 - t))), t4 = Math.min(...TRIP4.map(t => Math.abs(q - b4 - t)));
     return { t8, t4, h2, b4 }; };
   const isOff = q => nearest(q, grid).d > 0.25;                // q within the beat (grid is one beat; 2026-12-10 fix: tripFeel passed bar positions)
-  const tripFeel = inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
+  // Whole-bar triplet test (2026-12-10, Matt: a bar of even 8th triplets at 65 BPM, a little early, came out as 16ths):
+  // the bar's strokes fit the triplet grid (a third of a beat... in steps, 2/3) far better than the 32nd grid, each
+  // with its own best lean. Then it's a triplet bar: the lean is taken out so the per-beat logic sees exact points.
+  const fitGrid = (ps, g, lim) => { let best = { e: Infinity, o: 0 };
+    for (let o = -lim; o <= lim + 1e-9; o += 0.02) { const e = ps.reduce((t, p) => { const r = ((p - o) % g + g) % g; return t + Math.min(r, g - r); }, 0) / ps.length; if (e < best.e) best = { e, o }; }
+    return best; };
+  const laneHits = inBar.filter(h => h.lane), ps = laneHits.map(h => h.p);
+  let tripBar = false;
+  if (ps.length >= 4) {
+    const ft = fitGrid(ps, 2 / 3, 1 / 3), f32 = fitGrid(ps, 0.5, 0.25);   // leans within half a grid step: no wrap onto the next point
+    const offs = ps.filter(p => { const q = p - ft.o, r = ((q % 1) + 1) % 1; return Math.min(r, 1 - r) > 0.25; }).length;
+    if (ft.e < 0.09 && ft.e < 0.5 * f32.e && offs >= 3) { tripBar = true; for (const h of laneHits) h.p -= ft.o; }
+  }
+  const tripFeel = tripBar || inBar.filter(h => h.lane && isOff(h.p - nearTrip(h.p).b4) && (nearTrip(h.p).t8 < 0.15 || nearTrip(h.p).t4 < 0.15)).length >= 2;
   quickTriplets(inBar.filter(h => h.lane));
   let halves = [];
   if (!tripFeel) {
