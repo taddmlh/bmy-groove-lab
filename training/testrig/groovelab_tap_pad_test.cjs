@@ -22,7 +22,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   console.log('pad shown:', await p.evaluate(() => !document.getElementById('pPad').classList.contains('hidden')), 'touch label:', await p.evaluate(() => document.getElementById('pLatLbl').textContent + ' ' + document.getElementById('pLat').textContent));
   await p.evaluate(() => { document.getElementById('pBpm').value = 120; document.getElementById('pBpm').dispatchEvent(new Event('change')); document.getElementById('pBpm').dispatchEvent(new Event('input')); });
   await p.click('#pRec'); await wait(2700);           // count-in (1 bar at 120 = 2 s) + start
-  for (let k = 0; k < 16; k++) { await p.evaluate(() => document.getElementById('pPad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))); await wait(250); }
+  const tap = () => p.evaluate(() => document.getElementById('pPad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  for (let k = 0; k < 4; k++) { await tap(); await wait(250); }
+  for (let k = 0; k < 3; k++) { await tap(); await wait(55); }
+  await wait(300); await tap();
   await wait(1500);
   console.log(await p.evaluate(() => document.getElementById('pStatus').textContent));
   await p.setViewport({ width: 1180, height: 820 }); await p.click('#perfBtn'); await wait(800); await p.screenshot({ path: '/tmp/gltest/pad.png' });
