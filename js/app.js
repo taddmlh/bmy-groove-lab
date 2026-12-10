@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210q';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210q';
-import { detectGrid, barTimes } from './beats.js?b=20261210q';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210q';
-import { buildBank, bankFileName } from './bank.js?b=20261210q';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210q';
-import { oafHits, loadOaf } from './oaf.js?b=20261210q';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210q';
-import { denoise } from './denoise.js?b=20261210q';
-import { playability } from './playable.js?b=20261210q';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210q';
-import { percussionRoles, percParts } from './roles.js?b=20261210q';
-import { laneIcon } from './glyphs.js?b=20261210q';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210q';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210q';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210q';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210r';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210r';
+import { detectGrid, barTimes } from './beats.js?b=20261210r';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210r';
+import { buildBank, bankFileName } from './bank.js?b=20261210r';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210r';
+import { oafHits, loadOaf } from './oaf.js?b=20261210r';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210r';
+import { denoise } from './denoise.js?b=20261210r';
+import { playability } from './playable.js?b=20261210r';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210r';
+import { percussionRoles, percParts } from './roles.js?b=20261210r';
+import { laneIcon } from './glyphs.js?b=20261210r';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210r';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210r';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210r';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1873,7 +1873,7 @@ $('perfBtn').onclick = () => {
   closeRecent(); stopPlay(); el.classList.remove('hidden'); $('perfBtn').setAttribute('aria-expanded', 'true'); showPerf();
   try { navigator.permissions.query({ name: 'microphone' }).then(p => { if (p.state === 'granted' && !$('perf').classList.contains('hidden')) micChain().catch(() => {}); }, () => {}); } catch (e) {}
 };
-$('pBpm').onchange = () => { P.bpm = Math.max(40, Math.min(240, +$('pBpm').value || 100)); savePerfPrefs(); if (P.clock && !P.rec) { stopClock(); startClock(); } };
+$('pBpm').oninput = $('pBpm').onchange = () => { P.bpm = Math.max(40, Math.min(240, +$('pBpm').value || 100)); savePerfPrefs(); if (P.clock && !P.rec) { stopClock(); startClock(); } };
 document.querySelectorAll('#pMode button').forEach(b => b.onclick = () => { P.mode = b.dataset.m; showPerf(); });
 $('pLane').onchange = () => { P.lane = $('pLane').value; };
 $('pClick').oninput = () => { P.clickVol = +$('pClick').value / 100; savePerfPrefs(); if (P.clock) P.clock.gain.gain.value = P.clickVol; };
@@ -2102,6 +2102,7 @@ $('pRec').onclick = async () => {
     const ctx = audioCtx(); stopPlay();
     const pad = P.mode === 'pad', r = pad ? null : await micOpen();
     const recStart = ctx.currentTime;
+    { const v = Math.max(40, Math.min(240, +$('pBpm').value || P.bpm)); if (v !== P.bpm) { log(`Tempo box said ${v} but the tempo was ${P.bpm}: using ${v}`); P.bpm = v; savePerfPrefs(); } }   // 2026-12-10: the box is the truth, even if its change event never fired
     const byTaps = pad && P.countIn === 'taps';
     if (byTaps) {                                                        // no click: the player's 4 taps set tempo and downbeat
       if (P.clock) stopClock();
@@ -2123,6 +2124,7 @@ $('pRec').onclick = async () => {
     if (!C) { C = startClock(); bar1 = C.t0 + C.bar; }                 // count-in bar
     else { const k = Math.ceil((recStart + 0.05 - C.t0) / C.bar); bar1 = C.t0 + (k + 1) * C.bar; }   // click on: wait for the next bar line, then a 4-beat count-in (2026-12-10)
     if (pad) { clk.length = 0; sampleClock(); }
+    log(`Take: tempo box ${P.bpm} BPM, click running at ${Math.round(6000 / C.beat) / 100} BPM`);
     P.rec = { r, pad, taps: [], recStart, bar1, C, timer: setInterval(() => {
       const t = ctx.currentTime;
       if (pad) sampleClock();
@@ -2308,7 +2310,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10q';
+const BUILD = '2026-12-10r';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
