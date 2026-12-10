@@ -176,6 +176,9 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
   #app:not([data-tab=perform]) .perf{display:none}
   #app[data-tab=perform] .perf{display:flex;flex-direction:column}
   .perf h3{font-size:14px}
+  .pPad{display:block;width:100%;height:160px;margin-top:10px;border-radius:14px;font-size:20px;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;background:#2a2f3a}
+  .pPad.hit{background:var(--acc);color:#000}
+  .pPad.hidden{display:none}
   .perf .bar{gap:8px 10px}
   .perf input[type=range]{flex:1 1 auto}
   .perf .grp:last-child{flex:1 1 auto}
@@ -233,11 +236,12 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
       <span class="grp"><button id="pClickBtn" title="Start or stop the click">▶︎ Click</button><input id="pClick" type="range" min="0" max="100" value="70" style="width:90px;accent-color:var(--acc)" aria-label="Click volume"></span>
     </div>
     <div class="bar" style="margin-top:8px">
-      <span class="seg" id="pMode"><button data-m="lane" class="on">Into lane</button><button data-m="beatbox">Beatbox</button></span>
+      <span class="seg" id="pMode"><button data-m="lane" class="on">Into lane</button><button data-m="beatbox">Beatbox</button><button data-m="pad" title="Tap an on-screen pad instead of the microphone: exact tap times, to check how the transcription maps them">Tap pad</button></span>
       <select id="pLane" aria-label="Lane"></select>
       <span id="pTeachBox" class="hidden"><span id="pSounds"></span></span>
     </div>
-    <div class="bar lvlrow" style="margin-top:8px">
+    <button id="pPad" class="pPad hidden" aria-label="Tap pad">Tap here</button>
+    <div class="bar lvlrow" id="pLvlRow" style="margin-top:8px">
       <span class="label">Input</span>
       <button class="lvl idle" id="pLvl" title="Tap to check the input level"><i></i><b></b><em>Tap to check level</em></button>
       <span class="lvlDb" id="pLvlDb"></span>
@@ -248,7 +252,7 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
       <button id="pRec" class="primary" style="min-width:130px">● Record take</button><button id="pPlay" disabled title="Loop the selected pattern in time with the click">▶︎ Play</button>
       <button id="pUndo" disabled>Undo layer</button><button id="pDelPat" disabled title="Delete the selected pattern and all its layers">Delete pattern</button><button id="pClear" disabled>Clear</button>
       <span class="grow"></span>
-      <span class="grp"><span class="label">Latency</span><button id="pLatDn">−</button><span id="pLat" class="label" style="min-width:86px;text-align:center"></span><button id="pLatUp">+</button></span>
+      <span class="grp"><span class="label" id="pLatLbl">Latency</span><button id="pLatDn">−</button><span id="pLat" class="label" style="min-width:86px;text-align:center"></span><button id="pLatUp">+</button></span>
     </div>
   </div>
   <div id="recSheet" class="recent recsheet hidden" role="dialog" aria-label="Record from input">
@@ -365,6 +369,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     <button data-tab="perform" aria-selected="false"><b>●</b>Perform</button>
   </nav>
 </div>
-<script type="module" src="js/app.js?b=20261210c"></script>
+<script type="module" src="js/app.js?b=20261210d"></script>
 </body>
 </html>

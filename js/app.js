@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210c';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210c';
-import { detectGrid, barTimes } from './beats.js?b=20261210c';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210c';
-import { buildBank, bankFileName } from './bank.js?b=20261210c';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210c';
-import { oafHits, loadOaf } from './oaf.js?b=20261210c';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210c';
-import { denoise } from './denoise.js?b=20261210c';
-import { playability } from './playable.js?b=20261210c';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210c';
-import { percussionRoles, percParts } from './roles.js?b=20261210c';
-import { laneIcon } from './glyphs.js?b=20261210c';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210c';
-import { renderRegion, loadKit, audition, KITS, setOneShotSounds } from './synth.js?b=20261210c';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210c';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210d';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210d';
+import { detectGrid, barTimes } from './beats.js?b=20261210d';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210d';
+import { buildBank, bankFileName } from './bank.js?b=20261210d';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210d';
+import { oafHits, loadOaf } from './oaf.js?b=20261210d';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210d';
+import { denoise } from './denoise.js?b=20261210d';
+import { playability } from './playable.js?b=20261210d';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210d';
+import { percussionRoles, percParts } from './roles.js?b=20261210d';
+import { laneIcon } from './glyphs.js?b=20261210d';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210d';
+import { renderRegion, loadKit, audition, laneSound, KITS, setOneShotSounds } from './synth.js?b=20261210d';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210d';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1800,12 +1800,12 @@ $('copyLog').onclick = async () => { try { await navigator.clipboard.writeText($
 // ---------------------------------------------------------------- Perform: clap / tap / beatbox over a click
 const P = {
   bpm: 100, bars: 1, cur: 0, mode: 'lane', lane: 'snare', overdub: true, clickVol: 0.7,
-  latency: null, sounds: null, takes: [], key: null, name: null, rec: null, taps: [], stream: null, base: null, clock: null, follow: null, chain: null, gainDb: 0
+  latency: null, touchMs: 25, sounds: null, takes: [], key: null, name: null, rec: null, taps: [], stream: null, base: null, clock: null, follow: null, chain: null, gainDb: 0
 };
-try { const st = JSON.parse(localStorage.getItem('bmyGLPerform') || '{}'); Object.assign(P, { gainDb: st.gainDb || 0, latency: st.latency ?? null, bpm: st.bpm || 100, clickVol: st.clickVol ?? 0.7 });
+try { const st = JSON.parse(localStorage.getItem('bmyGLPerform') || '{}'); Object.assign(P, { gainDb: st.gainDb || 0, latency: st.latency ?? null, touchMs: st.touchMs ?? 25, bpm: st.bpm || 100, clickVol: st.clickVol ?? 0.7 });
   if (st.sounds) P.sounds = st.sounds.map(x => ({ ...x, centroid: x.centroid && Float32Array.from(x.centroid) })); } catch (e) {}
 if (!P.sounds) P.sounds = [{ name: 'Kick', lane: 'kick' }, { name: 'Snare', lane: 'snare' }, { name: 'Hat', lane: 'closedHat' }];
-const savePerfPrefs = () => { try { localStorage.setItem('bmyGLPerform', JSON.stringify({ gainDb: P.gainDb || 0, latency: P.latency, bpm: P.bpm, clickVol: P.clickVol,
+const savePerfPrefs = () => { try { localStorage.setItem('bmyGLPerform', JSON.stringify({ gainDb: P.gainDb || 0, latency: P.latency, touchMs: P.touchMs, bpm: P.bpm, clickVol: P.clickVol,
   sounds: P.sounds.map(x => ({ name: x.name, lane: x.lane, centroid: x.centroid ? Array.from(x.centroid) : null, n: x.n || 0 })) })); } catch (e) {} };
 const pStatus = m => { $('pStatus').textContent = m; };
 const defaultLatency = () => { const c = audioCtx(); return (c.outputLatency || 0) + (c.baseLatency || 0) + 0.015; };
@@ -1829,7 +1829,8 @@ function showPerf() {
   $('pDelPat').disabled = !!P.rec || !(hasPat || P.bars > 1);
   if ($('pDelPat').dataset.arm !== String(P.cur)) { $('pDelPat').textContent = 'Delete pattern'; delete $('pDelPat').dataset.arm; }
   document.querySelectorAll('#pMode button').forEach(b => b.classList.toggle('on', b.dataset.m === P.mode));
-  $('pLane').classList.toggle('hidden', P.mode !== 'lane'); $('pTeachBox').classList.toggle('hidden', P.mode !== 'beatbox');
+  $('pLane').classList.toggle('hidden', P.mode === 'beatbox'); $('pTeachBox').classList.toggle('hidden', P.mode !== 'beatbox');
+  $('pPad').classList.toggle('hidden', P.mode !== 'pad'); $('pLvlRow').classList.toggle('hidden', P.mode === 'pad');
   if (!$('pLane').options.length) $('pLane').innerHTML = LANES.map(l => `<option value="${l.role}">${l.name}</option>`).join('');
   $('pLane').value = P.lane;
   $('pSounds').innerHTML = P.sounds.map((x, i) => `<span class="sound ${x.centroid ? 'ok' : ''}"><b>${esc(x.name)}</b>
@@ -1837,7 +1838,8 @@ function showPerf() {
       <button data-teach="${i}">${x.centroid ? 'Re-teach' : 'Teach'}</button></span>`).join('');
   $('pSounds').querySelectorAll('select').forEach(el => el.onchange = () => { P.sounds[+el.dataset.i].lane = el.value; savePerfPrefs(); });
   $('pSounds').querySelectorAll('[data-teach]').forEach(el => el.onclick = () => teachSound(+el.dataset.teach));
-  $('pLat').textContent = `${Math.round(latency() * 1000)} ms ${P.latency === null ? '(est.)' : ''}`;
+  $('pLatLbl').textContent = P.mode === 'pad' ? 'Touch' : 'Latency';
+  $('pLat').textContent = P.mode === 'pad' ? `${P.touchMs} ms` : `${Math.round(latency() * 1000)} ms ${P.latency === null ? '(est.)' : ''}`;
   $('pUndo').disabled = !P.takes.length || !!P.rec; $('pClear').disabled = !P.takes.length || !!P.rec;
 }
 $('perfBtn').onclick = () => {
@@ -1852,8 +1854,27 @@ $('pLane').onchange = () => { P.lane = $('pLane').value; };
 $('pClick').oninput = () => { P.clickVol = +$('pClick').value / 100; savePerfPrefs(); if (P.clock) P.clock.gain.gain.value = P.clickVol; };
 $('pGain').oninput = () => { P.gainDb = +$('pGain').value; $('pGainV').textContent = gainLabel(P.gainDb); if (P.chain) P.chain.gain.gain.value = Math.pow(10, P.gainDb / 20); savePerfPrefs(); };
 $('pLvl').onclick = () => { if (!P.chain) micChain().catch(err => pStatus('Microphone not available: ' + err.message)); };
-$('pLatDn').onclick = () => { P.latency = Math.max(0, latency() - 0.005); savePerfPrefs(); showPerf(); };
-$('pLatUp').onclick = () => { P.latency = latency() + 0.005; savePerfPrefs(); showPerf(); };
+$('pLatDn').onclick = () => { if (P.mode === 'pad') P.touchMs = Math.max(0, P.touchMs - 5); else P.latency = Math.max(0, latency() - 0.005); savePerfPrefs(); showPerf(); };
+$('pLatUp').onclick = () => { if (P.mode === 'pad') P.touchMs = Math.min(100, P.touchMs + 5); else P.latency = latency() + 0.005; savePerfPrefs(); showPerf(); };
+
+// Tap pad (2026-12-10, Matt: test BMY's Live Pads recording idea in Groove Lab). One on-screen pad, no microphone:
+// each tap's time is taken from the event itself, on the clock you hear (output timestamp), less Touch ms (screen
+// latency, as BMY's Touch ms). The take's audio is the lane's kit sound at the exact tap times (Drums track) and the
+// transcription is the Pattern track, so the two can be played and compared.
+function tapClockTime(e) {
+  const ctx = audioCtx(), now = performance.now(), ev = e.timeStamp > 1e12 ? now : e.timeStamp;   // timeStamp: same clock as performance.now()
+  let heard;
+  try { const ts = ctx.getOutputTimestamp(); heard = ts.contextTime + (ev - ts.performanceTime) / 1000; }
+  catch (err) { heard = ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0) + (ev - now) / 1000; }
+  return heard - P.touchMs / 1000;
+}
+$('pPad').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const T = tapClockTime(e);
+  try { audition(audioCtx(), P.lane, 'n2'); } catch (err) {}
+  const el = $('pPad'); el.classList.add('hit'); clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('hit'), 90);
+  if (P.rec && P.rec.pad) P.rec.taps.push(T);
+});
 
 // Tap tempo
 $('pTap').onclick = () => {
@@ -2028,13 +2049,13 @@ $('pRec').onclick = async () => {
   if (P.follow) stopFollow();                                            // Listen and Record never run together
   try {
     const ctx = audioCtx(); stopPlay();
-    const r = await micOpen();
+    const pad = P.mode === 'pad', r = pad ? null : await micOpen();
     const recStart = ctx.currentTime;
     if (P.clock && Math.abs(P.clock.bpm - P.bpm) > 1e-6) stopClock();   // tempo changed
     let C = P.clock, bar1;
     if (!C) { C = startClock(); bar1 = C.t0 + C.bar; }                 // count-in bar
     else { const k = Math.ceil((recStart + 0.25 - C.t0) / C.bar); bar1 = C.t0 + k * C.bar; }   // next bar line (at least 0.25 s away)
-    P.rec = { r, recStart, bar1, C, timer: setInterval(() => {
+    P.rec = { r, pad, taps: [], recStart, bar1, C, timer: setInterval(() => {
       const t = ctx.currentTime;
       const msg = t < bar1 ? `Get ready… ${Math.min(4, Math.ceil((bar1 - t) / C.beat))}` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
       pStatus(msg);
@@ -2046,6 +2067,7 @@ async function stopTake() {
   const R = P.rec; P.rec = null; clearInterval(R.timer);
   const C = R.C; R.beat = C.beat; R.bar = C.bar;                              // the click keeps running
   $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take';
+  if (R.pad) return padTake(R);
   const { mono, frame0 } = micClose(R.r);
   const sr = audioCtx().sampleRate, tOf = i => (frame0 + i) / sr;          // recording sample -> audio clock
   const on = detectOnsets(mono).map(o => ({ ...o, T: tOf(o.t * sr) }));
@@ -2082,6 +2104,29 @@ async function stopTake() {
   log(`Perform layer ${P.takes.length}: ${hits.length} hits, lanes ${lanes.join('/')}`);
   await buildPerformSong();
   playPattern();                                                            // hear it straight away, looping in time with the click
+}
+async function padTake(R) {
+  const sr = audioCtx().sampleRate, step = R.beat / 4, loopSec = R.bar, loopN = Math.round(loopSec * sr);
+  const hits = [], dev = [];
+  for (const T of R.taps) {
+    if (T < R.bar1 - step / 4) continue;                                            // count-in
+    const pass = Math.floor((T - R.bar1 + step / 4) / loopSec);
+    let pos = (T - R.bar1) / step; pos = ((pos + 0.25) % 16 + 16) % 16 - 0.25;
+    hits.push({ pos, lane: P.lane, levelDb: -12, pass, T });
+    dev.push((pos - Math.round(pos)) * step * 1000);                               // ms from the nearest straight 16th
+  }
+  if (!hits.length) { pStatus('No taps in that take: nothing added.'); showPerf(); return; }
+  const played = [...new Set(hits.map(h => h.pass))];
+  const snd = laneSound(P.lane, 'n2'), audio = new Float32Array(loopN);           // the kit sound at each exact tap time, folded into the loop
+  for (const h of hits) { const o = Math.round(((h.pos + 16) % 16) * step * sr) % loopN; for (let i = 0; i < snd.length; i++) audio[(o + i) % loopN] += snd[i]; }
+  hits.forEach(h => { h.pos += 16 * P.cur; delete h.pass; delete h.T; });
+  P.takes.push({ id: Date.now(), hits, audio, lanes: [P.lane], bpm: P.bpm, pat: P.cur });
+  await buildPerformSong();
+  const ad = dev.map(Math.abs).sort((a, b) => a - b), med = ad[Math.floor(ad.length / 2)], mean = dev.reduce((a, b) => a + b, 0) / dev.length;
+  const sw = S.swing && S.swing.type !== 'Off' ? `${S.swing.type === '1-8' ? '8th' : '16th'} swing ${S.swing.depth}%` : 'straight';
+  pStatus(`Pattern ${P.cur + 1}: ${hits.length} taps from ${played.length} pass${played.length > 1 ? 'es' : ''}. From the nearest straight 16th: median ${med.toFixed(0)} ms, worst ${ad[ad.length - 1].toFixed(0)} ms, on average ${Math.abs(mean).toFixed(0)} ms ${mean < 0 ? 'early' : 'late'}. Read as ${sw}. Play Drums (your taps) against Pattern (the transcription) to compare.`);
+  log(`Perform tap-pad layer ${P.takes.length}: ${hits.length} taps, lane ${P.lane}, touch ${P.touchMs} ms, median ${med.toFixed(1)} ms off 16ths, mean ${mean.toFixed(1)} ms, ${sw}`);
+  showPerf(); playPattern();
 }
 $('pPlay').onclick = () => { if (P.rec) return; if (playing) stopPlay(); else playPattern(); };
 $('pUndo').onclick = async () => {
@@ -2168,7 +2213,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10c';
+const BUILD = '2026-12-10d';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

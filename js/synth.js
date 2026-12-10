@@ -1,5 +1,5 @@
 // Tiny drum synth for auditioning a BMY-style pattern (not a kit: just enough to check timing).
-import { VEL_MIDI } from './transcribe.js?b=20261210c';
+import { VEL_MIDI } from './transcribe.js?b=20261210d';
 const SR = 44100;
 
 const voices = {};
@@ -111,6 +111,12 @@ export async function loadKit(ctx, program = 0) {
 }
 export const kitProgram = () => (KIT ? KIT.program : 0);
 export const kitLoaded = () => !!KIT;
+/** One kit sound as mono samples with its gain applied (Perform's tap pad writes these into the take's audio). */
+export function laneSound(lane, vel = 'n2') {
+  const snd = sound({ lane, voice: LANE_VOICE[lane] || 'shot', vel }), out = new Float32Array(snd.data.length);
+  for (let i = 0; i < out.length; i++) out[i] = (snd.dataR ? 0.5 * (snd.data[i] + snd.dataR[i]) : snd.data[i]) * snd.gain;
+  return out;
+}
 /** Play one kit sound now (lane icon tap). */
 export function audition(ctx, lane, vel = 'n2') {
   const snd = sound({ lane, voice: LANE_VOICE[lane] || 'shot', vel });
