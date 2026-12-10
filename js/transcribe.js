@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210b';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210c';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -212,7 +212,12 @@ function gridFor(sw) {   // positions within a beat (in steps) for straight/8th/
   if (sw.type === '1-16') return [0, 1 + sw.depth / 3, 2, 3 + sw.depth / 3];
   return [0, 1, 2, 3];
 }
-const nearest = (q, grid) => { let bi = 0, bd = Infinity; grid.forEach((g, i) => { const d = Math.abs(q - g); if (d < bd) { bd = d; bi = i; } }); const d4 = Math.abs(q - 4); return d4 < bd ? { i: 4, d: d4 } : { i: bi, d: bd }; };
+// 2026-12-10 (same as BMY slice 4b): under 8th swing the 'a' (step 3) sits a third of a 16th past the swung '&',
+// so a hit only goes to the 'a' when it is clearly (1.5x) closer to it than to the '&'.
+const SWING8_PULL = 1.5, SWING_WIN = 0.9;
+const nearest = (q, grid) => { let bi = 0, bd = Infinity; grid.forEach((g, i) => { const d = Math.abs(q - g); if (d < bd) { bd = d; bi = i; } });
+  if (bi === 3 && grid[2] > 2 && SWING8_PULL * Math.abs(q - grid[3]) >= Math.abs(q - grid[2])) { bi = 2; bd = Math.abs(q - grid[2]); }
+  const d4 = Math.abs(q - 4); return d4 < bd ? { i: 4, d: d4 } : { i: bi, d: bd }; };
 
 /** One swing setting for the whole bank (songs don't change swing between bars). */
 export function detectSwing(hits, bars) {
@@ -224,13 +229,17 @@ export function detectSwing(hits, bars) {
   }
   if (qs.length < 4) return { type: 'Off', depth: 0 };
   const err = sw => qs.reduce((s, q) => s + nearest(q, gridFor(sw)).d, 0) / qs.length;
-  let best = { sw: { type: 'Off', depth: 0 }, e: err({ type: 'Off', depth: 0 }) };
+  // 2026-12-10 fix: pick the BEST-fitting swing, then ask it to beat straight by 10%. (Before, each deeper setting had
+  // to beat the last pick by 20%, so the search stopped early and read depth low: 60% -> ~46%, 100% -> ~75%.)
+  const straightE = err({ type: 'Off', depth: 0 });
+  let best = { sw: { type: 'Off', depth: 0 }, e: Infinity };
   for (const type of ['1-8', '1-16']) for (let d = 0.1; d <= 1.0001; d += 0.05) {
     const sw = { type, depth: d };
     const used = qs.filter(q => Math.abs(q - gridFor(sw)[type === '1-8' ? 2 : 1]) < 0.15 || Math.abs(q - gridFor(sw)[3]) < 0.15).length;
     const e = err(sw) + 0.015;                       // prefer straight unless swing clearly fits better
-    if (used >= 2 && e < best.e * 0.8) best = { sw, e };
+    if (used >= 2 && e < best.e) best = { sw, e };
   }
+  if (!(best.e < straightE * SWING_WIN)) best = { sw: { type: 'Off', depth: 0 } };
   return { type: best.sw.type, depth: Math.round(best.sw.depth * 100) };
 }
 
