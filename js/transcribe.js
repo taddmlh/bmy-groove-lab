@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210n';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210o';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -313,8 +313,22 @@ function quickTriplets(hs) {
 //   in-between note -> returned, written as a double masked "01" (the second 32nd only).
 function bar32(hs) {
   const near32 = p => Math.round(p * 2) / 2;
+  // A quick PAIR on one drum (2 strokes 0.25-0.7 step apart, nothing else on that drum within 0.7): placed as a
+  // pair of 32nds where it fits best. From a 16th it's a double; from an in-between 32nd it's a "01" double on the
+  // 16th before plus a hit on the next 16th (2026-12-10, Matt: a quick pair at ~13.4 / 13.7 came out as 13 and 14).
+  const pairHalves = [];
+  for (const a of hs) {
+    if (a.fig) continue;
+    const near = hs.filter(o => o !== a && o.lane === a.lane && Math.abs(o.p - a.p) < 0.7);
+    if (near.length !== 1) continue;
+    const b = near[0]; if (b.p < a.p || b.fig) continue;
+    if (b.p - a.p < 0.25 || hs.some(o => o !== a && o !== b && o.lane === a.lane && Math.abs(o.p - b.p) < 0.7)) continue;
+    const st = Math.round((a.p + b.p - 0.5)); const start = st / 2;           // best 32nd start: minimises both errors
+    a.p = start; b.p = start + 0.5; a.fig = b.fig = true;
+    if (start % 1 !== 0) pairHalves.push(a);
+  }
   const cand = hs.filter(h => !h.fig && !hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.4));
-  if (cand.length < 2) return [];
+  if (cand.length < 2) return pairHalves;
   const devs = cand.map(h => h.p - near32(h.p)).sort((a, b) => a - b), lean = devs[Math.floor(devs.length / 2)];
   const raw = new Map(cand.map(h => [h, h.p]));
   for (const h of cand) h.p -= lean;
@@ -322,7 +336,7 @@ function bar32(hs) {
   wholeBarSnap(cand, g32, 0.5);                                              // near-boundary 32nds decided together
   for (const h of cand) h.p = Math.max(-0.25, near32(h.p));
   const lone = cand.filter(h => h.p % 1 !== 0 && !hs.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - (h.p - 0.5)) < 0.3 && raw.get(h) - (raw.get(o) ?? o.p) < 0.7));   // a double: played ~half a step apart
-  if (!lone.length) return [];
+  if (!lone.length) return pairHalves;
   const sorted = [...hs].sort((a, b) => a.p - b.p), from = sorted.indexOf(lone.reduce((a, b) => a.p < b.p ? a : b));
   const drift = lone.length >= 2 && lone.length >= (sorted.length - from) / 2;
   if (drift) {                                                               // the player drifting: to 16ths, together
@@ -330,9 +344,9 @@ function bar32(hs) {
     const pts = []; for (let k = 0; k <= 16; k++) pts.push(k);
     wholeBarSnap(lone, pts, 1, 0.5);
     for (const h of lone) h.p = Math.round(h.p);
-    return [];
+    return pairHalves;
   }
-  return lone;
+  return lone.concat(pairHalves);
 }
 
 // ---- one bar -> cells ---------------------------------------------------------------------
