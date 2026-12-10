@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210p';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210p';
-import { detectGrid, barTimes } from './beats.js?b=20261210p';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210p';
-import { buildBank, bankFileName } from './bank.js?b=20261210p';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210p';
-import { oafHits, loadOaf } from './oaf.js?b=20261210p';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210p';
-import { denoise } from './denoise.js?b=20261210p';
-import { playability } from './playable.js?b=20261210p';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210p';
-import { percussionRoles, percParts } from './roles.js?b=20261210p';
-import { laneIcon } from './glyphs.js?b=20261210p';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210p';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210p';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210p';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210q';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210q';
+import { detectGrid, barTimes } from './beats.js?b=20261210q';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210q';
+import { buildBank, bankFileName } from './bank.js?b=20261210q';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210q';
+import { oafHits, loadOaf } from './oaf.js?b=20261210q';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210q';
+import { denoise } from './denoise.js?b=20261210q';
+import { playability } from './playable.js?b=20261210q';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210q';
+import { percussionRoles, percParts } from './roles.js?b=20261210q';
+import { laneIcon } from './glyphs.js?b=20261210q';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210q';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210q';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210q';
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1589,6 +1589,10 @@ function playPattern() {
   if (C && Math.abs(C.bpm - P.bpm) < 1e-6 && Math.abs((b.end - b.start) - C.bar) < 1e-3) {   // 2026-12-10: join the click mid-bar, in phase, instead of waiting a bar
     at = now + 0.06; from = b.start + (((at - C.t0) % C.bar) + C.bar) % C.bar;
   } else if (C && Math.abs(C.bpm - P.bpm) < 1e-6) at = C.t0 + Math.ceil((now + 0.08 - C.t0) / C.bar) * C.bar;
+  else if (!C && P.phase && Math.abs((b.end - b.start) - P.phase.bar) < 1e-3) {   // Taps count-in: no click, so join the take's own bar line in phase
+    at = now + 0.06; from = b.start + (((at - P.phase.t0) % P.phase.bar) + P.phase.bar) % P.phase.bar;
+  }
+  P.phase = null;
   renderTabs(); renderGrid(); startPlay(from, at); showPerfPlay();
 }
 function startPlay(from, at) {
@@ -1820,12 +1824,12 @@ $('copyLog').onclick = async () => { try { await navigator.clipboard.writeText($
 // ---------------------------------------------------------------- Perform: clap / tap / beatbox over a click
 const P = {
   bpm: 100, bars: 1, cur: 0, mode: 'lane', lane: 'snare', overdub: true, clickVol: 0.7,
-  latency: null, touchMs: 25, sounds: null, takes: [], key: null, name: null, rec: null, taps: [], stream: null, base: null, clock: null, follow: null, chain: null, gainDb: 0
+  latency: null, touchMs: 25, countIn: 'click', sounds: null, takes: [], key: null, name: null, rec: null, taps: [], stream: null, base: null, clock: null, follow: null, chain: null, gainDb: 0
 };
-try { const st = JSON.parse(localStorage.getItem('bmyGLPerform') || '{}'); Object.assign(P, { gainDb: st.gainDb || 0, latency: st.latency ?? null, touchMs: st.touchMs ?? 25, bpm: st.bpm || 100, clickVol: st.clickVol ?? 0.7 });
+try { const st = JSON.parse(localStorage.getItem('bmyGLPerform') || '{}'); Object.assign(P, { gainDb: st.gainDb || 0, latency: st.latency ?? null, touchMs: st.touchMs ?? 25, countIn: st.countIn || 'click', bpm: st.bpm || 100, clickVol: st.clickVol ?? 0.7 });
   if (st.sounds) P.sounds = st.sounds.map(x => ({ ...x, centroid: x.centroid && Float32Array.from(x.centroid) })); } catch (e) {}
 if (!P.sounds) P.sounds = [{ name: 'Kick', lane: 'kick' }, { name: 'Snare', lane: 'snare' }, { name: 'Hat', lane: 'closedHat' }];
-const savePerfPrefs = () => { try { localStorage.setItem('bmyGLPerform', JSON.stringify({ gainDb: P.gainDb || 0, latency: P.latency, touchMs: P.touchMs, bpm: P.bpm, clickVol: P.clickVol,
+const savePerfPrefs = () => { try { localStorage.setItem('bmyGLPerform', JSON.stringify({ gainDb: P.gainDb || 0, latency: P.latency, touchMs: P.touchMs, countIn: P.countIn, bpm: P.bpm, clickVol: P.clickVol,
   sounds: P.sounds.map(x => ({ name: x.name, lane: x.lane, centroid: x.centroid ? Array.from(x.centroid) : null, n: x.n || 0 })) })); } catch (e) {} };
 const pStatus = m => { $('pStatus').textContent = m; };
 const defaultLatency = () => { const c = audioCtx(); return (c.outputLatency || 0) + (c.baseLatency || 0) + 0.015; };
@@ -1850,7 +1854,8 @@ function showPerf() {
   if ($('pDelPat').dataset.arm !== String(P.cur)) { $('pDelPat').textContent = 'Delete pattern'; delete $('pDelPat').dataset.arm; }
   document.querySelectorAll('#pMode button').forEach(b => b.classList.toggle('on', b.dataset.m === P.mode));
   $('pLane').classList.toggle('hidden', P.mode === 'beatbox'); $('pTeachBox').classList.toggle('hidden', P.mode !== 'beatbox');
-  $('pPad').classList.toggle('hidden', P.mode !== 'pad'); $('perf').classList.toggle('padmode', P.mode === 'pad'); $('pLvlRow').classList.toggle('hidden', P.mode === 'pad');
+  $('pPad').classList.toggle('hidden', P.mode !== 'pad'); $('perf').classList.toggle('padmode', P.mode === 'pad'); $('pCountRow').classList.toggle('hidden', P.mode !== 'pad');
+  document.querySelectorAll('#pCount button').forEach(b => b.classList.toggle('on', b.dataset.c === P.countIn)); $('pLvlRow').classList.toggle('hidden', P.mode === 'pad');
   if (!$('pLane').options.length) $('pLane').innerHTML = LANES.map(l => `<option value="${l.role}">${l.name}</option>`).join('');
   $('pLane').value = P.lane;
   $('pSounds').innerHTML = P.sounds.map((x, i) => `<span class="sound ${x.centroid ? 'ok' : ''}"><b>${esc(x.name)}</b>
@@ -1899,11 +1904,25 @@ function tapClockTime() {
 // iOS: touchstart, one tap per new finger (changedTouches), is the event that reliably arrives for every quick tap,
 // even with several fingers down (2026-12-10: the third tap of a fast triplet went missing with pointerdown).
 // pointerdown is kept for mouse and pencil. Each registered tap counts up on the pad while recording.
+document.querySelectorAll('#pCount button').forEach(b => b.onclick = () => { if (P.rec) return; P.countIn = b.dataset.c; savePerfPrefs(); showPerf(); });
+// Taps count-in (2026-12-10, as BMY Live Pads "Taps"): 4 taps on the pad set the tempo (average of the 3 gaps) and
+// the downbeat (where a 5th tap would fall). Not recorded. A gap over 2 s starts the count again.
+function countTap(R, T) {
+  const ct = R.countTaps;
+  if (ct.length && T - ct[ct.length - 1] > 2) ct.length = 0;
+  ct.push(T);
+  if (ct.length < 4) return;
+  const g = (ct[3] - ct[0]) / 3, bpm = 60 / g;
+  if (bpm < 30 || bpm > 240) { ct.length = 0; pStatus(`That was ${Math.round(bpm)} BPM: tap 4 again (30-240).`); return; }
+  R.bar1 = ct[3] + g; R.C = { beat: g, bar: 4 * g, bpm, t0: R.bar1, sched: [] };
+  P.bpm = Math.round(bpm * 100) / 100; $('pBpm').value = P.bpm; savePerfPrefs();
+  log(`Tap pad Taps count-in: ${P.bpm} BPM`);
+}
 function padTap(e) {
   const T = tapClockTime();
   try { audition(audioCtx(), P.lane, 'n2'); } catch (err) {}
   const el = $('pPad'); el.classList.add('hit'); clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('hit'), 90);
-  if (P.rec && P.rec.pad) { P.rec.taps.push(T); el.dataset.n = P.rec.taps.length; }
+  if (P.rec && P.rec.pad) { if (P.rec.countTaps && !P.rec.C) countTap(P.rec, T); else P.rec.taps.push(T); el.dataset.n = P.rec.taps.length; }
 }
 $('pPad').addEventListener('touchstart', e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) padTap(e); }, { passive: false });
 $('pPad').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.preventDefault(); padTap(e); });
@@ -2083,6 +2102,22 @@ $('pRec').onclick = async () => {
     const ctx = audioCtx(); stopPlay();
     const pad = P.mode === 'pad', r = pad ? null : await micOpen();
     const recStart = ctx.currentTime;
+    const byTaps = pad && P.countIn === 'taps';
+    if (byTaps) {                                                        // no click: the player's 4 taps set tempo and downbeat
+      if (P.clock) stopClock();
+      if (P.takes.length) Object.assign(P, { takes: [], key: null, base: null, bars: 1, cur: 0 });   // a new tempo: a new Perform song (BMY: Record = a blank canvas)
+      clk.length = 0; sampleClock();
+      P.rec = { r: null, pad, taps: [], countTaps: [], recStart, bar1: Infinity, C: null, timer: setInterval(() => {
+        const R = P.rec; if (!R) return; sampleClock();
+        const t = ctx.currentTime;
+        if (!R.C) { const n = 4 - R.countTaps.length; $('pPad').textContent = `Tap ${n}`; pStatus(`Tap the pad 4 times in your tempo; the take starts where a 5th tap would fall (${n} to go).`); return; }
+        if (t >= R.bar1 + R.C.bar + R.C.beat / 16) { stopTake(); return; }
+        const left = Math.ceil((R.bar1 - t) / R.C.beat - 1e-6);
+        $('pPad').textContent = t < R.bar1 ? String(left) : `Tap here · ${R.taps.length} tap${R.taps.length === 1 ? '' : 's'}`;
+        pStatus(t < R.bar1 ? 'Get ready…' : `Tap the pad at ${P.bpm} BPM: beat ${Math.floor((t - R.bar1) / R.C.beat) + 1}. It stops after one bar and plays back.`);
+      }, 20) };
+      $('pRec').classList.add('on'); $('pRec').textContent = '■ Stop'; showPerf(); return;
+    }
     if (P.clock && Math.abs(P.clock.bpm - P.bpm) > 1e-6) stopClock();   // tempo changed
     let C = P.clock, bar1;
     if (!C) { C = startClock(); bar1 = C.t0 + C.bar; }                 // count-in bar
@@ -2102,7 +2137,9 @@ $('pRec').onclick = async () => {
 };
 async function stopTake() {
   const R = P.rec; P.rec = null; clearInterval(R.timer);
-  const C = R.C; R.beat = C.beat; R.bar = C.bar;                              // the click keeps running
+  if (!R.C) { $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take'; $('pPad').textContent = 'Tap here'; pStatus('Stopped before the count-in finished: nothing recorded.'); showPerf(); return; }
+  const C = R.C; R.beat = C.beat; R.bar = C.bar;
+  if (R.countTaps) P.phase = { t0: R.bar1, bar: C.bar };                       // playback joins the player's own bar line                              // the click keeps running
   $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take';
   $('pPad').textContent = 'Tap here';
   if (R.pad) return padTake(R);
@@ -2271,7 +2308,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10p';
+const BUILD = '2026-12-10q';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
