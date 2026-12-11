@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261211b';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261211c';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -311,7 +311,7 @@ function quickTriplets(hs) {
 //   Lone in-between 32nds: if they make up a run (2+, and at least half the hits from the first of them on), that's
 //   the player drifting -> all go to 16ths, sides chosen together (wholeBarSnap). Otherwise each is a deliberate
 //   in-between note -> returned, written as a double masked "01" (the second 32nd only).
-function bar32(hs) {
+function bar32(hs, win = 0.7) {
   const near32 = p => Math.round(p * 2) / 2;
   // A quick PAIR on one drum (2 strokes 0.25-0.7 step apart, nothing else on that drum within 0.7): placed as a
   // pair of 32nds where it fits best. From a 16th it's a double; from an in-between 32nd it's a "01" double on the
@@ -319,10 +319,10 @@ function bar32(hs) {
   const pairHalves = [];
   for (const a of hs) {
     if (a.fig) continue;
-    const near = hs.filter(o => o !== a && o.lane === a.lane && Math.abs(o.p - a.p) < 0.7);
+    const near = hs.filter(o => o !== a && o.lane === a.lane && Math.abs(o.p - a.p) < win);
     if (near.length !== 1) continue;
     const b = near[0]; if (b.p < a.p || b.fig) continue;
-    if (b.p - a.p < 0.25 || hs.some(o => o !== a && o !== b && o.lane === a.lane && Math.abs(o.p - b.p) < 0.7)) continue;
+    if (b.p - a.p < 0.25 || hs.some(o => o !== a && o !== b && o.lane === a.lane && Math.abs(o.p - b.p) < win)) continue;
     const st = Math.round((a.p + b.p - 0.5)); const start = st / 2;           // best 32nd start: minimises both errors
     a.p = start; b.p = start + 0.5; a.fig = b.fig = true;
     if (start % 1 !== 0) pairHalves.push(a);
@@ -502,6 +502,30 @@ export function grooveSwing(hits, bars) {
   return pick ? { type: pick.sw.type, depth: Math.round(pick.sw.depth * 100) } : { type: 'Off', depth: 0 };
 }
 
+// The longest gap (seconds) between two strokes on one drum that still makes them a quick figure (flam, drag, quick
+// pair) rather than two notes in their own right.
+export const ORN_SEC = 0.11;
+
+// ---- two strokes, one step (2026-12-11, Matt's log: a 16th shuffle at 53 BPM drifted late in beat 4, so its "e"
+// and "&" both came nearest the "&", and the "e" was lost). Per drum, in time order: when two strokes that are clearly
+// separate notes (0.6 step or more apart, so not a double or flam) are nearest the same grid point, the one further
+// from it moves to the free point on its side (the earlier one back, the later one on). Relative read, straight or
+// swung; triplet bars are left to their own rules.
+function sameStep(hs, grid, notes) {
+  const pts = []; for (let b = 0; b < 4; b++) for (const g of grid) pts.push(b * 4 + g);
+  const at = p => { let k = 0; for (let i = 1; i < pts.length; i++) if (Math.abs(p - pts[i]) < Math.abs(p - pts[k])) k = i; return k; };
+  const list = hs.filter(h => !h.fig && h.p >= -0.25 && h.p < 15.75).sort((a, b) => a.p - b.p);
+  for (let i = 0; i + 1 < list.length; i++) {
+    const x = list[i], y = list[i + 1], k = at(x.p);
+    if (at(y.p) !== k || y.p - x.p < 0.6) continue;
+    const used = j => list.some(h => h !== x && h !== y && at(h.p) === j);
+    const back = k > 0 && !used(k - 1), on = k < pts.length - 1 && !used(k + 1);
+    const xFar = Math.abs(x.p - pts[k]) > Math.abs(y.p - pts[k]);
+    if (xFar ? back : !on && back) { notes.push(`${x.lane}: two strokes nearest ${pts[k].toFixed(2)}: the earlier moved to ${pts[k - 1].toFixed(2)}`); x.p = pts[k - 1]; }
+    else if (on) { notes.push(`${y.lane}: two strokes nearest ${pts[k].toFixed(2)}: the later moved to ${pts[k + 1].toFixed(2)}`); y.p = pts[k + 1]; }
+  }
+}
+
 export function barToPattern(hits, bar, swing, opts = {}) {
   const sw = { type: swing.type, depth: swing.depth / 100 };
   const grid = gridFor(sw);
@@ -553,9 +577,12 @@ export function barToPattern(hits, bar, swing, opts = {}) {
       notes.push(`Groove read: ${sw.type} ${Math.round(sw.depth * 100)}%, your tempo ${(100 * groove.s).toFixed(0)}% of the click, "1" ${groove.o >= 0 ? '+' : ''}${groove.o.toFixed(2)} step; ` + groove.beats.map(x => `beat ${x.b + 1} ${x.sub.name}`).join(', '));
     }
   }
+  // 2026-12-11 (Matt's log, 49 BPM): "e" and "&" 0.6 step apart (180 ms) were set aside as a quick pair. What makes
+  // a pair quick is time, not steps: the window is 0.7 step, but never more than ORN_SEC (it shrinks below ~94 BPM).
+  const ornWin = Math.min(0.7, ORN_SEC / bar.step);
   if (opts.relative && sw.type === 'Off') {                                  // relative-timing read: replaces the grid tests below
     quickTriplets(laneHits);
-    const isOrn = h => h.fig || laneHits.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.7);   // quick figures, pairs, flams
+    const isOrn = h => h.fig || laneHits.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < ornWin);   // quick figures, pairs, flams
     rel = relativeRead(laneHits.filter(h => !isOrn(h)), laneHits.filter(isOrn));
     if (rel) { tripBar = rel.beats.some(x => x.trip);
       notes.push(`Relative read: your tempo ${(100 * rel.s).toFixed(0)}% of the click, "1" ${rel.o >= 0 ? '+' : ''}${rel.o.toFixed(2)} step; ` + rel.beats.map(x => `beat ${x.beat} ${x.sub}`).join(', ')); }
@@ -569,12 +596,13 @@ export function barToPattern(hits, bar, swing, opts = {}) {
   if (!rel) quickTriplets(inBar.filter(h => h.lane));
   let halves = [];
   if (rel) {                                                                  // already on exact points: only the in-between 32nds need writing as "01" doubles
-    if (!tripFeel) halves = bar32(inBar.filter(h => h.lane));
+    if (!tripFeel) halves = bar32(inBar.filter(h => h.lane), ornWin);
   } else if (!tripFeel) {
-    if (sw.type === 'Off') halves = bar32(inBar.filter(h => h.lane));
+    if (sw.type === 'Off') halves = bar32(inBar.filter(h => h.lane), opts.relative ? ornWin : 0.7);
     else if (!groove) wholeBarSnap(inBar.filter(h => h.lane), grid);        // under swing: the swung 16th grid, as before (groove: already placed)
   }
   for (const h of halves) { const a = lanes[h.lane === 'ride' ? 'closedHat' : h.lane]; if (a) a.splice(a.indexOf(h), 1); }
+  if (opts.relative && !tripFeel) for (const hs of Object.values(lanes)) sameStep(hs, grid, notes);
   for (const [lane, hs] of Object.entries(lanes)) {
     const byBeat = [[], [], [], []];
     for (const h of hs) { const beat = Math.min(3, Math.max(0, Math.floor((h.p + 0.25) / 4))); byBeat[beat].push(h); }
