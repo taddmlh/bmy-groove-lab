@@ -49,6 +49,7 @@ input[type=number]{width:96px;text-align:right}
 .pPad{display:block;width:100%;height:clamp(200px,34vh,420px);margin-top:10px;border-radius:14px;font-size:28px;font-variant-numeric:tabular-nums;font-weight:600;touch-action:none;user-select:none;-webkit-user-select:none;background:#2a2f3a}
 .pPad.hit{background:var(--acc);color:#000}
 .pPad.hidden{display:none}
+.pPads{display:flex;gap:10px}.pPads.hidden{display:none}.pPadCol{flex:1;min-width:0}.pPadCol select{width:100%;margin-top:10px}
 .perf.padmode{max-height:88vh}
 .recent .item{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:10px}
 .recent .item:hover{background:#1a1c22}
@@ -249,7 +250,10 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     </div>
     <div id="pStatus" class="foot">Headphones give the cleanest takes; with the speaker, the click is measured and ignored.</div>
     <div class="bar hidden" id="pCountRow" style="margin-top:8px"><span class="label">Count-in</span><span class="seg" id="pCount"><button data-c="click" class="on" title="One bar of click, then the take at the click's tempo">Click</button><button data-c="taps" title="Tap 4 times on the pad: your tempo and downbeat (as BMY Live Pads Taps). No click; the take and playback use your tempo">Taps</button></span><span class="label" style="margin-left:14px">Read</span><span class="seg" id="pRead"><button data-r="grid" title="Each stroke against the click grid (the bar may lean early or late as a whole)">Grid</button><button data-r="rel" title="The relative timing across the whole bar: your tempo and your 1 are fitted first, then each beat's subdivision from the gaps between strokes">Relative</button></span></div>
-    <button id="pPad" class="pPad hidden" aria-label="Tap pad">Tap here</button>
+    <div id="pPads" class="pPads hidden">
+      <div class="pPadCol"><select id="pPadLane0" aria-label="Pad 1 drum"></select><button id="pPad" class="pPad" aria-label="Tap pad 1">Tap here</button></div>
+      <div class="pPadCol"><select id="pPadLane1" aria-label="Pad 2 drum"></select><button id="pPad2" class="pPad" aria-label="Tap pad 2">Tap here</button></div>
+    </div>
     <div class="bar precbar" style="margin-top:8px">
       <button id="pRec" class="primary" style="min-width:130px">● Record take</button><button id="pPlay" disabled title="Loop the selected pattern in time with the click">▶︎ Play</button>
       <button id="pUndo" disabled>Undo layer</button><button id="pDelPat" disabled title="Delete the selected pattern and all its layers">Delete pattern</button><button id="pClear" disabled>Clear</button>
@@ -371,6 +375,6 @@ details pre{white-space:pre-wrap;overflow:auto;margin:0 0 8px;flex:1 1 auto;font
     <button data-tab="perform" aria-selected="false"><b>●</b>Perform</button>
   </nav>
 </div>
-<script type="module" src="js/app.js?b=20261211a"></script>
+<script type="module" src="js/app.js?b=20261211b"></script>
 </body>
 </html>

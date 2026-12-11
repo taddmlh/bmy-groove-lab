@@ -1,20 +1,20 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261211a';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261211a';
-import { detectGrid, barTimes } from './beats.js?b=20261211a';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, grooveSwing, layerGroove, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261211a';
-import { buildBank, bankFileName } from './bank.js?b=20261211a';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261211a';
-import { oafHits, loadOaf } from './oaf.js?b=20261211a';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261211a';
-import { denoise } from './denoise.js?b=20261211a';
-import { playability } from './playable.js?b=20261211a';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261211a';
-import { percussionRoles, percParts } from './roles.js?b=20261211a';
-import { laneIcon } from './glyphs.js?b=20261211a';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261211a';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261211a';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261211a';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261211b';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261211b';
+import { detectGrid, barTimes } from './beats.js?b=20261211b';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, grooveSwing, layerGroove, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261211b';
+import { buildBank, bankFileName } from './bank.js?b=20261211b';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261211b';
+import { oafHits, loadOaf } from './oaf.js?b=20261211b';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261211b';
+import { denoise } from './denoise.js?b=20261211b';
+import { playability } from './playable.js?b=20261211b';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261211b';
+import { percussionRoles, percParts } from './roles.js?b=20261211b';
+import { laneIcon } from './glyphs.js?b=20261211b';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261211b';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261211b';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261211b';
 const relRead = () => localStorage.getItem('bmyGLRead') === 'rel';   // the relative (groove) read is on
 
 const ORT_VER = '1.31.1';
@@ -1828,12 +1828,12 @@ $('copyLog').onclick = async () => { try { await navigator.clipboard.writeText($
 // ---------------------------------------------------------------- Perform: clap / tap / beatbox over a click
 const P = {
   bpm: 100, bars: 1, cur: 0, mode: 'lane', lane: 'snare', overdub: true, clickVol: 0.7,
-  latency: null, touchMs: 25, countIn: 'click', sounds: null, takes: [], key: null, name: null, rec: null, taps: [], stream: null, base: null, clock: null, follow: null, chain: null, gainDb: 0
+  latency: null, touchMs: 25, countIn: 'click', padLanes: ['kick', 'snare'], sounds: null, takes: [], key: null, name: null, rec: null, taps: [], stream: null, base: null, clock: null, follow: null, chain: null, gainDb: 0
 };
-try { const st = JSON.parse(localStorage.getItem('bmyGLPerform') || '{}'); Object.assign(P, { gainDb: st.gainDb || 0, latency: st.latency ?? null, touchMs: st.touchMs ?? 25, countIn: st.countIn || 'click', bpm: st.bpm || 100, clickVol: st.clickVol ?? 0.7 });
+try { const st = JSON.parse(localStorage.getItem('bmyGLPerform') || '{}'); Object.assign(P, { gainDb: st.gainDb || 0, latency: st.latency ?? null, touchMs: st.touchMs ?? 25, countIn: st.countIn || 'click', bpm: st.bpm || 100, clickVol: st.clickVol ?? 0.7, padLanes: Array.isArray(st.padLanes) && st.padLanes.length === 2 ? st.padLanes : ['kick', 'snare'] });
   if (st.sounds) P.sounds = st.sounds.map(x => ({ ...x, centroid: x.centroid && Float32Array.from(x.centroid) })); } catch (e) {}
 if (!P.sounds) P.sounds = [{ name: 'Kick', lane: 'kick' }, { name: 'Snare', lane: 'snare' }, { name: 'Hat', lane: 'closedHat' }];
-const savePerfPrefs = () => { try { localStorage.setItem('bmyGLPerform', JSON.stringify({ gainDb: P.gainDb || 0, latency: P.latency, touchMs: P.touchMs, countIn: P.countIn, bpm: P.bpm, clickVol: P.clickVol,
+const savePerfPrefs = () => { try { localStorage.setItem('bmyGLPerform', JSON.stringify({ gainDb: P.gainDb || 0, latency: P.latency, touchMs: P.touchMs, countIn: P.countIn, bpm: P.bpm, clickVol: P.clickVol, padLanes: P.padLanes,
   sounds: P.sounds.map(x => ({ name: x.name, lane: x.lane, centroid: x.centroid ? Array.from(x.centroid) : null, n: x.n || 0 })) })); } catch (e) {} };
 const pStatus = m => { $('pStatus').textContent = m; };
 const defaultLatency = () => { const c = audioCtx(); return (c.outputLatency || 0) + (c.baseLatency || 0) + 0.015; };
@@ -1857,8 +1857,9 @@ function showPerf() {
   $('pDelPat').disabled = !!P.rec || !(hasPat || P.bars > 1);
   if ($('pDelPat').dataset.arm !== String(P.cur)) { $('pDelPat').textContent = 'Delete pattern'; delete $('pDelPat').dataset.arm; }
   document.querySelectorAll('#pMode button').forEach(b => b.classList.toggle('on', b.dataset.m === P.mode));
-  $('pLane').classList.toggle('hidden', P.mode === 'beatbox'); $('pTeachBox').classList.toggle('hidden', P.mode !== 'beatbox');
-  $('pPad').classList.toggle('hidden', P.mode !== 'pad'); $('perf').classList.toggle('padmode', P.mode === 'pad'); $('pCountRow').classList.toggle('hidden', P.mode !== 'pad');
+  $('pLane').classList.toggle('hidden', P.mode !== 'lane'); $('pTeachBox').classList.toggle('hidden', P.mode !== 'beatbox');
+  $('pPads').classList.toggle('hidden', P.mode !== 'pad');
+  [0, 1].forEach(k => { const el = $('pPadLane' + k); if (!el.options.length) el.innerHTML = LANES.map(l => `<option value="${l.role}">${l.name}</option>`).join(''); el.value = P.padLanes[k]; el.disabled = !!P.rec; }); $('perf').classList.toggle('padmode', P.mode === 'pad'); $('pCountRow').classList.toggle('hidden', P.mode !== 'pad');
   document.querySelectorAll('#pCount button').forEach(b => b.classList.toggle('on', b.dataset.c === P.countIn)); $('pLvlRow').classList.toggle('hidden', P.mode === 'pad');
   if (!$('pLane').options.length) $('pLane').innerHTML = LANES.map(l => `<option value="${l.role}">${l.name}</option>`).join('');
   $('pLane').value = P.lane;
@@ -1880,6 +1881,7 @@ $('perfBtn').onclick = () => {
 $('pBpm').oninput = $('pBpm').onchange = () => { P.bpm = Math.max(40, Math.min(240, +$('pBpm').value || 100)); savePerfPrefs(); if (P.clock && !P.rec) { stopClock(); startClock(); } };
 document.querySelectorAll('#pMode button').forEach(b => b.onclick = () => { P.mode = b.dataset.m; showPerf(); });
 $('pLane').onchange = () => { P.lane = $('pLane').value; };
+[0, 1].forEach(k => { $('pPadLane' + k).onchange = () => { P.padLanes[k] = $('pPadLane' + k).value; savePerfPrefs(); }; });
 $('pClick').oninput = () => { P.clickVol = +$('pClick').value / 100; savePerfPrefs(); if (P.clock) P.clock.gain.gain.value = P.clickVol; };
 $('pGain').oninput = () => { P.gainDb = +$('pGain').value; $('pGainV').textContent = gainLabel(P.gainDb); if (P.chain) P.chain.gain.gain.value = Math.pow(10, P.gainDb / 20); savePerfPrefs(); };
 $('pLvl').onclick = () => { if (!P.chain) micChain().catch(err => pStatus('Microphone not available: ' + err.message)); };
@@ -1930,14 +1932,18 @@ function countTap(R, T) {
   P.bpm = Math.round(bpm * 100) / 100; $('pBpm').value = P.bpm; savePerfPrefs();
   log(`Tap pad Taps count-in: ${P.bpm} BPM`);
 }
-function padTap(e) {
-  const T = tapClockTime();
-  try { audition(audioCtx(), P.lane, 'n2'); } catch (err) {}
-  const el = $('pPad'); el.classList.add('hit'); clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('hit'), 90);
-  if (P.rec && P.rec.pad) { if (P.rec.countTaps && !P.rec.C) countTap(P.rec, T); else P.rec.taps.push(T); el.dataset.n = P.rec.taps.length; }
+// 2026-12-11 (Matt: "two pads, more like BMY"): two pads, each with its own drum; both go into the same take.
+const padsText = { set v(t) { $('pPad').textContent = t; $('pPad2').textContent = t; } };
+function padTap(e, k) {
+  const T = tapClockTime(), lane = P.padLanes[k];
+  try { audition(audioCtx(), lane, 'n2'); } catch (err) {}
+  const el = $(k ? 'pPad2' : 'pPad'); el.classList.add('hit'); clearTimeout(el.t); el.t = setTimeout(() => el.classList.remove('hit'), 90);
+  if (P.rec && P.rec.pad) { if (P.rec.countTaps && !P.rec.C) countTap(P.rec, T); else P.rec.taps.push({ T, lane }); }
 }
-$('pPad').addEventListener('touchstart', e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) padTap(e); }, { passive: false });
-$('pPad').addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.preventDefault(); padTap(e); });
+['pPad', 'pPad2'].forEach((id, k) => {
+  $(id).addEventListener('touchstart', e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) padTap(e, k); }, { passive: false });
+  $(id).addEventListener('pointerdown', e => { if (e.pointerType === 'touch') return; e.preventDefault(); padTap(e, k); });
+});
 
 // Tap tempo
 $('pTap').onclick = () => {
@@ -2123,10 +2129,10 @@ $('pRec').onclick = async () => {
       P.rec = { r: null, pad, taps: [], countTaps: [], recStart, bar1: Infinity, C: null, timer: setInterval(() => {
         const R = P.rec; if (!R) return; sampleClock();
         const t = ctx.currentTime;
-        if (!R.C) { const n = 4 - R.countTaps.length; $('pPad').textContent = `Tap ${n}`; pStatus(`Tap the pad 4 times in your tempo; the take starts where a 5th tap would fall (${n} to go).`); return; }
+        if (!R.C) { const n = 4 - R.countTaps.length; padsText.v = `Tap ${n}`; pStatus(`Tap the pad 4 times in your tempo; the take starts where a 5th tap would fall (${n} to go).`); return; }
         if (t >= R.bar1 + R.C.bar + R.C.beat / 16) { stopTake(); return; }
         const left = Math.ceil((R.bar1 - t) / R.C.beat - 1e-6);
-        $('pPad').textContent = t < R.bar1 ? String(left) : `Tap here · ${R.taps.length} tap${R.taps.length === 1 ? '' : 's'}`;
+        padsText.v = t < R.bar1 ? String(left) : `Tap here · ${R.taps.length} tap${R.taps.length === 1 ? '' : 's'}`;
         pStatus(t < R.bar1 ? 'Get ready…' : `Tap the pad at ${P.bpm} BPM: beat ${Math.floor((t - R.bar1) / R.C.beat) + 1}. It stops after one bar and plays back.`);
       }, 20) };
       $('pRec').classList.add('on'); $('pRec').textContent = '■ Stop'; showPerf(); return;
@@ -2142,7 +2148,7 @@ $('pRec').onclick = async () => {
       if (pad) sampleClock();
       if (pad && t >= bar1 + C.bar + C.beat / 16 && P.rec) { stopTake(); return; }   // tap pad: one bar, then stop and play it back
       const left = Math.ceil((bar1 - t) / C.beat - 1e-6);
-      if (pad) $('pPad').textContent = t < bar1 ? (left <= 4 ? String(left) : '…') : `Tap here · ${P.rec.taps.length} tap${P.rec.taps.length === 1 ? '' : 's'}`;
+      if (pad) padsText.v = t < bar1 ? (left <= 4 ? String(left) : '…') : `Tap here · ${P.rec.taps.length} tap${P.rec.taps.length === 1 ? '' : 's'}`;
       const msg = t < bar1 ? (left > 4 ? 'Count-in starts on the next bar…' : `Count-in: ${left}`) : pad ? `Tap the pad: bar ${P.cur + 1}, beat ${Math.floor((t - bar1) / C.beat) + 1}. It stops after one bar and plays back.` : `Recording pattern ${P.cur + 1} · pass ${Math.floor((t - bar1) / C.bar) + 1} · beat ${Math.floor(((t - bar1) % C.bar) / C.beat) + 1}. Play when ready; empty passes are skipped.`;
       pStatus(msg);
     }, pad ? 20 : 100) };
@@ -2151,11 +2157,11 @@ $('pRec').onclick = async () => {
 };
 async function stopTake() {
   const R = P.rec; P.rec = null; clearInterval(R.timer);
-  if (!R.C) { $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take'; $('pPad').textContent = 'Tap here'; pStatus('Stopped before the count-in finished: nothing recorded.'); showPerf(); return; }
+  if (!R.C) { $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take'; padsText.v = 'Tap here'; pStatus('Stopped before the count-in finished: nothing recorded.'); showPerf(); return; }
   const C = R.C; R.beat = C.beat; R.bar = C.bar;
   if (R.countTaps) P.phase = { t0: R.bar1, bar: C.bar };                       // playback joins the player's own bar line                              // the click keeps running
   $('pRec').classList.remove('on'); $('pRec').textContent = '● Record take';
-  $('pPad').textContent = 'Tap here';
+  padsText.v = 'Tap here';
   if (R.pad) return padTake(R);
   const { mono, frame0 } = micClose(R.r);
   const sr = audioCtx().sampleRate, tOf = i => (frame0 + i) / sr;          // recording sample -> audio clock
@@ -2194,64 +2200,69 @@ async function stopTake() {
   await buildPerformSong();
   playPattern();                                                            // hear it straight away, looping in time with the click
 }
+// The sound of a pad take: the kit's sound for each tap's drum at its exact (raw) time, folded into one bar; cut to
+// 60 ms (2026-12-10: a full snare's ring blurred quick taps into one blob on the waveform and in playback).
+function padAudio(hits, bpm, pat) {
+  const sr = audioCtx().sampleRate, step = 15 / bpm, loopN = Math.round(16 * step * sr), audio = new Float32Array(loopN), snd = {};
+  for (const h of hits) {
+    if (!snd[h.lane]) { const full = laneSound(h.lane, 'n2'), cut = Math.min(full.length, Math.round(0.06 * sr)), x = full.slice(0, cut);
+      for (let i = 0; i < cut; i++) x[i] *= Math.pow(1 - i / cut, 2); snd[h.lane] = x; }
+    const q = (h.raw ?? h.pos) - 16 * pat, o = Math.round(((q % 16) + 16) % 16 * step * sr) % loopN, x = snd[h.lane];
+    for (let i = 0; i < x.length; i++) audio[(o + i) % loopN] += x[i];
+  }
+  return audio;
+}
 async function padTake(R) {
-  const sr = audioCtx().sampleRate, step = R.beat / 4, loopSec = R.bar, loopN = Math.round(loopSec * sr);
+  const step = R.beat / 4;
   const hits = [], dev = [];
   // 2026-12-10 (Matt): taps a little early still belong to this bar. Taps from 2 steps before the downbeat count;
   // the take's lean (median offset from the nearest 16th, when under half a step) is taken out of every tap first,
-  // so a figure started early lands on beat 1 instead of wrapping to the bar's end.
-  const taps = R.taps.filter(T => T >= R.bar1 - 2 * step).map(T => (T - R.bar1) / step);
-  const offs = taps.map(q => q - Math.round(q)).sort((a, b) => a - b), lean = offs.length >= 3 && Math.abs(offs[offs.length >> 1]) < 0.5 ? offs[offs.length >> 1] : 0;
-  log(`Tap pad raw taps (16ths from the downbeat): ${taps.map(q => q.toFixed(2)).join(' ')}; lean ${lean.toFixed(2)}`);
+  // so a figure started early lands on beat 1 instead of wrapping to the bar's end. (2026-12-11: taps carry their
+  // pad's drum; both pads are one take, as a BMY Live Pads pass.)
+  const taps = R.taps.filter(x => x.T >= R.bar1 - 2 * step).map(x => ({ q: (x.T - R.bar1) / step, lane: x.lane }));
+  const offs = taps.map(t => t.q - Math.round(t.q)).sort((a, b) => a - b), lean = offs.length >= 3 && Math.abs(offs[offs.length >> 1]) < 0.5 ? offs[offs.length >> 1] : 0;
+  log(`Tap pad raw taps (16ths from the downbeat): ${taps.map(t => `${t.q.toFixed(2)}${t.lane[0]}`).join(' ')}; lean ${lean.toFixed(2)}`);
   // A quick figure (strokes under 0.8 step apart) that starts before the downbeat and runs into the bar was meant
   // ON beat 1, played early (2026-12-10, Matt: the first triplet got trimmed): the whole figure moves so its first
   // stroke is on the downbeat, keeping its spacing. Taps wholly before the bar wrap to its end, as a loop does.
-  const qs = taps.map(q => q - lean).sort((a, b) => a - b);
+  const qs = taps.map(t => ({ q: t.q - lean, lane: t.lane })).sort((a, b) => a.q - b.q);
   for (let i = 0; i < qs.length; i++) {
-    if (qs[i] >= -0.25) break;
-    let j = i; while (j + 1 < qs.length && qs[j + 1] - qs[j] < 0.8) j++;
-    if (j > i && qs[j] >= -1) { const sh = -qs[i]; for (let k = i; k <= j; k++) qs[k] += sh; break; }   // runs into (or ends within a 16th of) the downbeat
+    if (qs[i].q >= -0.25) break;
+    let j = i; while (j + 1 < qs.length && qs[j + 1].q - qs[j].q < 0.8) j++;
+    if (j > i && qs[j].q >= -1) { const sh = -qs[i].q; for (let k = i; k <= j; k++) qs[k].q += sh; log(`Tap pad: an early figure moved onto beat 1: ${qs.map(t => t.q.toFixed(2)).join(' ')}`); break; }
   }
-  if (qs.some((q, k) => Math.abs(q - (taps[k] - lean)) > 1e-9)) log(`Tap pad: an early figure moved onto beat 1: ${qs.map(q => q.toFixed(2)).join(' ')}`);
   // 2026-12-10 (Matt): a take whose first stroke is early (up to half a step) moves right as a whole, so that stroke
-  // is on the downbeat and the rest keep their spacing; the bar stays one bar long. (Before: the early stroke was
-  // clamped just before the downbeat, the rest stayed put, and its sound wrapped to the bar's end.)
-  const early = qs.filter(q => q >= -0.5 && q < 0), sh = early.length ? -Math.min(...early) : 0;
-  if (sh) { for (let k = 0; k < qs.length; k++) qs[k] += sh; log(`Tap pad: take moved ${sh.toFixed(2)} step later so its first stroke is on beat 1`); }
-  for (const q of qs) {
-    let pos = q;
-    const pass = Math.floor((pos + 0.25) / 16), T = R.bar1 + pos * step;
-    pos = ((pos + 0.25) % 16 + 16) % 16 - 0.25;
-    hits.push({ pos, lane: P.lane, levelDb: -12, pass, T });
+  // is on the downbeat and the rest keep their spacing; the bar stays one bar long.
+  const early = qs.filter(t => t.q >= -0.5 && t.q < 0), sh = early.length ? -Math.min(...early.map(t => t.q)) : 0;
+  if (sh) { for (const t of qs) t.q += sh; log(`Tap pad: take moved ${sh.toFixed(2)} step later so its first stroke is on beat 1`); }
+  for (const t of qs) {
+    const pass = Math.floor((t.q + 0.25) / 16), pos = ((t.q + 0.25) % 16 + 16) % 16 - 0.25;
+    hits.push({ pos, lane: t.lane, levelDb: -12, pass });
     dev.push((pos - Math.round(pos)) * step * 1000);                               // ms from the nearest straight 16th
   }
   if (!hits.length) { pStatus('No taps in that take: nothing added.'); showPerf(); return; }
-  // 2026-12-10 (Matt): a take whose first stroke is early moves right as a whole, so that stroke is on the downbeat
-  // and the rest keep their spacing; the bar stays one bar long (anything pushed past its end wraps, as a loop does).
-  // Before this, an early first stroke was kept just before the downbeat and its sound wrapped to the bar's end.
   const first = Math.min(...hits.map(h => h.pos));
   if (first < 0) { for (const h of hits) h.pos = ((h.pos - first + 0.25) % 16 + 16) % 16 - 0.25; log(`Tap pad: take moved ${(-first).toFixed(2)} step later so its first stroke is on beat 1`); }
   const played = [...new Set(hits.map(h => h.pass))];
-  // the kit sound at each exact tap time, folded into the loop; cut to 60 ms (2026-12-10: a full snare's ring blurred
-  // quick taps into one blob on the waveform and in playback, so taps looked and sounded lost)
-  const full = laneSound(P.lane, 'n2'), cut = Math.min(full.length, Math.round(0.06 * sr)), snd = full.slice(0, cut), audio = new Float32Array(loopN);
-  for (let i = 0; i < cut; i++) snd[i] *= Math.pow(1 - i / cut, 2);
-  for (const h of hits) { const o = Math.round(((h.pos + 16) % 16) * step * sr) % loopN; for (let i = 0; i < snd.length; i++) audio[(o + i) % loopN] += snd[i]; }
+  hits.forEach(h => { h.raw = h.pos; });                                           // as played: the take's sound
   // 2026-12-11 (Matt): an overdub is read on its own first: its own shift and stretch (and swing, if its spacing says
-  // so) are fitted, so a shuffle played a little early over on-time kicks isn't pinned straight by them. The audio
-  // above keeps the raw taps; only the positions the pattern is read from move.
+  // so) are fitted, so a shuffle played a little early over on-time kicks isn't pinned straight by them. The sound
+  // keeps the raw taps; only the positions the pattern is read from move.
   if (relRead() && hits.length >= 2) {
     const L = layerGroove(hits.map(h => h.pos));
     hits.forEach((h, k) => { h.pos = L.ps[k]; });
     log(`Tap pad layer groove: shift ${L.o >= 0 ? '+' : ''}${L.o.toFixed(2)} step, stretch ${L.s.toFixed(3)}, ${L.sw.type === 'Off' ? 'straight' : `${L.sw.type} swing ${L.sw.depth}%`}`);
   }
-  hits.forEach(h => { h.pos += 16 * P.cur; delete h.pass; delete h.T; });
-  P.takes.push({ id: Date.now(), hits, audio, lanes: [P.lane], bpm: P.bpm, pat: P.cur });
+  hits.forEach(h => { h.pos += 16 * P.cur; h.raw += 16 * P.cur; delete h.pass; });
+  const lanes = [...new Set(hits.map(h => h.lane))];
+  const replaced = lanes.filter(l => P.takes.some(t => t.pad && (t.pat || 0) === P.cur && t.lanes.includes(l)));
+  P.takes.push({ id: Date.now(), hits, audio: padAudio(hits, P.bpm, P.cur), lanes, pad: true, bpm: P.bpm, pat: P.cur });
   await buildPerformSong();
   const ad = dev.map(Math.abs).sort((a, b) => a - b), med = ad[Math.floor(ad.length / 2)], mean = dev.reduce((a, b) => a + b, 0) / dev.length;
   const sw = S.swing && S.swing.type !== 'Off' ? `${S.swing.type === '1-8' ? '8th' : '16th'} swing ${S.swing.depth}%` : 'straight';
-  pStatus(`Pattern ${P.cur + 1}: ${hits.length} taps from ${played.length} pass${played.length > 1 ? 'es' : ''}. From the nearest straight 16th: median ${med.toFixed(0)} ms, worst ${ad[ad.length - 1].toFixed(0)} ms, on average ${Math.abs(mean).toFixed(0)} ms ${mean < 0 ? 'early' : 'late'}. Read as ${sw}. Play Drums (your taps) against Pattern (the transcription) to compare.`);
-  log(`Perform tap-pad layer ${P.takes.length}: ${hits.length} taps, lane ${P.lane}, touch ${P.touchMs} ms, median ${med.toFixed(1)} ms off 16ths, mean ${mean.toFixed(1)} ms, ${sw}`);
+  const names = ls => ls.map(l => (LANES.find(x => x.role === l) || { name: l }).name).join(' + ');
+  pStatus(`Pattern ${P.cur + 1}: ${hits.length} taps (${names(lanes)}) from ${played.length} pass${played.length > 1 ? 'es' : ''}${replaced.length ? `, replacing the earlier ${names(replaced)}` : ''}. From the nearest straight 16th: median ${med.toFixed(0)} ms, worst ${ad[ad.length - 1].toFixed(0)} ms, on average ${Math.abs(mean).toFixed(0)} ms ${mean < 0 ? 'early' : 'late'}. Read as ${sw}.`);
+  log(`Perform tap-pad layer ${P.takes.length}: ${hits.length} taps, lanes ${lanes.join('/')}${replaced.length ? ` (replaces earlier ${replaced.join('/')})` : ''}, touch ${P.touchMs} ms, median ${med.toFixed(1)} ms off 16ths, mean ${mean.toFixed(1)} ms, ${sw}`);
   showPerf(); playPattern();
 }
 $('pPlay').onclick = () => { if (P.rec) return; if (playing) stopPlay(); else playPattern(); };
@@ -2294,7 +2305,12 @@ async function buildPerformSong() {
   // a layer recorded at another tempo (Listen / tempo changed between layers): stretch its audio to this loop
   const fit = (a, from) => { const n = Math.round(a.length * from / P.bpm); if (n === a.length) return a; const out = new Float32Array(n), r = a.length / n;
     for (let i = 0; i < n; i++) { const x = i * r, j = Math.floor(x), f = x - j; out[i] = (a[j] || 0) * (1 - f) + (a[j + 1] || 0) * f; } return out; };
-  const layers = [P.base && { a: fit(P.base, P.baseBpm || P.bpm), at: 0 }, ...P.takes.filter(t => t.audio).map(t => ({ a: fit(t.audio, t.bpm || P.bpm), at: (t.pat || 0) * bar }))].filter(Boolean);
+  // 2026-12-11 (Matt, as BMY overdubs): a later tap-pad take on a drum replaces that drum's earlier tap-pad taps in
+  // the same pattern (hits and sound). Undo layer brings them back.
+  const vis = P.takes.map((t, i) => t.pad ? t.hits.filter(h => !P.takes.some((u, j) => j > i && u.pad && (u.pat || 0) === (t.pat || 0) && u.lanes.includes(h.lane))) : t.hits);
+  const layers = [P.base && { a: fit(P.base, P.baseBpm || P.bpm), at: 0 },
+    ...P.takes.map((t, i) => t.pad && t.hits.every(h => h.raw != null) ? { a: padAudio(vis[i], P.bpm, t.pat || 0), at: (t.pat || 0) * bar }
+      : t.audio && { a: fit(t.audio, t.bpm || P.bpm), at: (t.pat || 0) * bar })].filter(Boolean);
   for (const { a, at } of layers) { const o = Math.round((lead + at) * sr); for (let i = 0; i < a.length && o + i < loopN + Math.round(lead * sr); i++) { L[o + i] += a[i]; R[o + i] += a[i]; } }
   let pk = 0; for (let i = 0; i < total; i++) pk = Math.max(pk, Math.abs(L[i]));
   if (pk > 0.98) for (let i = 0; i < total; i++) { L[i] *= 0.98 / pk; R[i] *= 0.98 / pk; }
@@ -2305,12 +2321,12 @@ async function buildPerformSong() {
   S.grid = { bpm: P.bpm, t0: lead }; rebuildBars();
   const first = S.bars.findIndex(b => Math.abs(b.start - lead) < 1e-3);
   S.marks = [...Array(Math.min(6, P.bars)).keys()].map(k => first + k);
-  S.hits = P.takes.flatMap(t => t.hits).map(h => ({ time: lead + h.pos * step, cls: 'perform', lane: h.lane, fixedLane: true, levelDb: h.levelDb, strength: 1 })).sort((a, b) => a.time - b.time);
+  S.hits = vis.flat().map(h => ({ time: lead + h.pos * step, cls: 'perform', lane: h.lane, fixedLane: true, levelDb: h.levelDb, strength: 1 })).sort((a, b) => a.time - b.time);
   S.patterns = new Map(); buildPatterns(true);
   S.tab = S.marks[P.cur] ?? S.marks[0] ?? null; S.sel = S.marks.length ? { a: S.bars[S.marks[0]].start, b: S.bars[S.marks[S.marks.length - 1]].end } : null;
   S.view.pps = Math.max(8, waveW() / (bar * P.bars + 1)); S.view.start = 0;
   $('songTitle').textContent = S.name; $('bankName').value = S.name; setBpmField();
-  S.perf = { bpm: P.bpm, bars: P.bars, cur: P.cur, takes: P.takes.map(t => ({ id: t.id, lanes: t.lanes, hits: t.hits, pat: t.pat || 0, bpm: t.bpm || P.bpm })) };
+  S.perf = { bpm: P.bpm, bars: P.bars, cur: P.cur, takes: P.takes.map(t => ({ id: t.id, lanes: t.lanes, hits: t.hits, pat: t.pat || 0, bpm: t.bpm || P.bpm, pad: !!t.pad })) };
   updateButtons(); showLock(); renderTabs(); renderGrid(); redraw(); showPerf();
   try { await putFile({ key: S.key, bytes: wavBytes(buf), type: 'audio/wav' }); } catch (e) {}
   try { await putStems({ key: S.key, regions: [], perfTakes: P.takes.filter(t => t.audio).map(t => ({ id: t.id, audio: t.audio })), perfBase: P.base || null }); } catch (e) {}
@@ -2339,7 +2355,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-11a';
+const BUILD = '2026-12-11b';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;
