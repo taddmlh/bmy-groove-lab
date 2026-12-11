@@ -1,20 +1,21 @@
 // BMY Groove Lab: song -> drum stem (Demucs) -> hits (ADTOF) -> BMY patterns -> .bmybank
-import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261210u';
-import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261210u';
-import { detectGrid, barTimes } from './beats.js?b=20261210u';
-import { LANES, VEL, describeHits, assignLanes, detectSwing, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261210u';
-import { buildBank, bankFileName } from './bank.js?b=20261210u';
-import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261210u';
-import { oafHits, loadOaf } from './oaf.js?b=20261210u';
-import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261210u';
-import { denoise } from './denoise.js?b=20261210u';
-import { playability } from './playable.js?b=20261210u';
-import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261210u';
-import { percussionRoles, percParts } from './roles.js?b=20261210u';
-import { laneIcon } from './glyphs.js?b=20261210u';
-import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261210u';
-import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261210u';
-import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261210u';
+import { logSpec, toMono, FPS, NBANDS, BAND_FREQ } from './dsp.js?b=20261211a';
+import { loadAdtof, activations, hitsFrom, CLASSES } from './adtof.js?b=20261211a';
+import { detectGrid, barTimes } from './beats.js?b=20261211a';
+import { LANES, VEL, describeHits, assignLanes, detectSwing, grooveSwing, layerGroove, barToPattern, percAllocation, resolveHats } from './transcribe.js?b=20261211a';
+import { buildBank, bankFileName } from './bank.js?b=20261211a';
+import { detectOnsets, centroid, classify, tempoFromOnsets, clickBuffers, looksLikeClick } from './perform.js?b=20261211a';
+import { oafHits, loadOaf } from './oaf.js?b=20261211a';
+import { bmytHits, loadBmyt, bmytAvailable, BMYT_V } from './bmyt.js?b=20261211a';
+import { denoise } from './denoise.js?b=20261211a';
+import { playability } from './playable.js?b=20261211a';
+import { timekeeperLine, echoes, hiddenPercussion, instrumentCheck, sideSticks } from './timekeeper.js?b=20261211a';
+import { percussionRoles, percParts } from './roles.js?b=20261211a';
+import { laneIcon } from './glyphs.js?b=20261211a';
+import { loadDemucs, separateDrums, SEPARATOR_VERSION, bmySepAvailable, saveBmySep, loadBmySep, bmyBackend } from './demucs.js?b=20261211a';
+import { renderRegion, loadKit, audition, laneSound, patternEvents, KITS, setOneShotSounds } from './synth.js?b=20261211a';
+import { putSong, getSong, putFile, getFile, hasFile, putStems, getStems, listSongs, deleteSong, askPersist } from './db.js?b=20261211a';
+const relRead = () => localStorage.getItem('bmyGLRead') === 'rel';   // the relative (groove) read is on
 
 const ORT_VER = '1.31.1';
 const SR = 44100;
@@ -1189,7 +1190,9 @@ function buildPatterns(force) {
   setOneShotSounds(S.oneShots);
   if (Object.keys(S.oneShots).length)
     log('Percussion on the one-shot lanes: ' + Object.entries(S.oneShots).map(([l, x]) => `${l.slice(-1)} = ${x.name} (GM ${x.gm}, ${x.count} hits)`).join(', '));
-  S.swing = detectSwing(base, bars);
+  // 2026-12-11 (Matt: a 16th shuffle was played back straight): the relative read decides swing from one whole-bar
+  // groove fit (stretch, shift and swing together, every stroke in, ornaments only set aside afterwards).
+  S.swing = relRead() ? grooveSwing(base, bars) : detectSwing(base, bars);
   const extra = doubleStrokes(bars);   // quiet second strokes of doubles
   let all = base.map(h => ({ ...h })).concat(extra);   // copies: the timekeeper re-voices hits for this build only
   // smart transcription: the timekeeper line a drummer would play (one per transcribed region)
@@ -1235,7 +1238,7 @@ function buildPatterns(force) {
   for (const b of bars) {
     const old = S.patterns.get(b.i);
     if (old && old.edited && !force) continue;
-    S.patterns.set(b.i, { ...barToPattern(all, b, S.swing, { relative: localStorage.getItem('bmyGLRead') === 'rel' }), edited: false });
+    S.patterns.set(b.i, { ...barToPattern(all, b, S.swing, { relative: relRead() }), edited: false });
     // what was heard in this bar, in steps (for checking against the grid)
     const inBar = all.filter(h => h.time >= b.start - b.step / 4 && h.time < b.end - b.step / 4)
       .map(h => `${((h.time - b.start) / b.step).toFixed(2)} ${h.lane}${h.ghost ? '(ghost)' : ''} ${h.vel}`);
@@ -2234,6 +2237,14 @@ async function padTake(R) {
   const full = laneSound(P.lane, 'n2'), cut = Math.min(full.length, Math.round(0.06 * sr)), snd = full.slice(0, cut), audio = new Float32Array(loopN);
   for (let i = 0; i < cut; i++) snd[i] *= Math.pow(1 - i / cut, 2);
   for (const h of hits) { const o = Math.round(((h.pos + 16) % 16) * step * sr) % loopN; for (let i = 0; i < snd.length; i++) audio[(o + i) % loopN] += snd[i]; }
+  // 2026-12-11 (Matt): an overdub is read on its own first: its own shift and stretch (and swing, if its spacing says
+  // so) are fitted, so a shuffle played a little early over on-time kicks isn't pinned straight by them. The audio
+  // above keeps the raw taps; only the positions the pattern is read from move.
+  if (relRead() && hits.length >= 2) {
+    const L = layerGroove(hits.map(h => h.pos));
+    hits.forEach((h, k) => { h.pos = L.ps[k]; });
+    log(`Tap pad layer groove: shift ${L.o >= 0 ? '+' : ''}${L.o.toFixed(2)} step, stretch ${L.s.toFixed(3)}, ${L.sw.type === 'Off' ? 'straight' : `${L.sw.type} swing ${L.sw.depth}%`}`);
+  }
   hits.forEach(h => { h.pos += 16 * P.cur; delete h.pass; delete h.T; });
   P.takes.push({ id: Date.now(), hits, audio, lanes: [P.lane], bpm: P.bpm, pat: P.cur });
   await buildPerformSong();
@@ -2328,7 +2339,7 @@ $('status').onclick = () => $('status').classList.toggle('open');
 setInterval(() => { const n = S.patterns ? S.patterns.size : 0; const el = $('tabCount'); const v = n ? String(n) : ''; if (el.textContent !== v) el.textContent = v; }, 700);
 
 // ---------------------------------------------------------------- start
-const BUILD = '2026-12-10u';
+const BUILD = '2026-12-11a';
 log('Groove Lab loaded, build ' + BUILD + ', separator ' + SEPARATOR_VERSION);
 $('buildBtn').textContent = '⟳ ' + BUILD.slice(5);            // e.g. "⟳ 11-27e"
 $('buildBtn').title = `Build ${BUILD}: tap to check for a new version and reload`;

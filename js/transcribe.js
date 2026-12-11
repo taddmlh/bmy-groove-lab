@@ -1,6 +1,6 @@
 // ADTOF hits + drum-stem spectrogram -> BMY-style one-bar patterns.
 // Lanes and labels follow BMY_Kit.json / BMY_Velocity.json (see claude/BMY_GrooveExtractor_BankFormat.md).
-import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261210u';
+import { NBANDS, BAND_FREQ, FPS } from './dsp.js?b=20261211a';
 
 // 2026-12-02: order = BMY's grid (BMYGridViewVelocityFocus displayOrder [8,5,4,2,3,6,7,1,0,9,10,11] over BMY_Kit.json),
 // colours = BMY's Classic palette (BMY_ColorTheme: hats and ride are SwiftUI .orange).
@@ -406,6 +406,102 @@ export function relativeRead(hs, orn = []) {
   return { s: best.s, o: best.o, bpmRatio: best.s, beats: best.beats.map(bt => ({ beat: bt.b + 1, sub: bt.sub.name, trip: !!bt.sub.trip, n: bt.idx.length })) };
 }
 
+// ---- groove read (2026-12-11, Matt: "don't set aside anything until you've done the groove analysis for the whole
+// bar"; "the key thing to avoid is a user tapping a swing and it ending up played back straight"). A 16th shuffle tapped
+// slowly (59 BPM, 11 Dec) had its "e"-"&" pairs (0.65 step apart) set aside as quick pairs by the relative read, its
+// early lean (~0.3 step) went uncorrected, and swing detection, on raw positions, read it straight.
+// One search over the WHOLE bar, every stroke in: stretch s, shift o, and swing (straight, 8th or 16th swing, depth
+// 0.2-1.0), with each beat's subdivision as in the relative read -- the 16ths read on the swung grid. Swing is charged
+// once for the bar (grooveTuning), so a bar that is swung throughout reads as swing rather than as four triplet beats,
+// and a bar that isn't stays straight. A stroke's error is capped (9), so a flam or a double can't drag the fit.
+// Swing is about the GAPS between strokes, which a shift keeps: straight playing can't be shifted into swing.
+// fixed: a swing ({type, depth 0..1}) to fit only stretch and shift for. Returns the best fit, plus straightC (the best
+// straight fit's cost) so callers can see how strongly swing won.
+export const grooveTuning = { swingCost: 2.0, perStroke: 0.2 };   // swing's charge: swingCost + perStroke x strokes
+function grooveBeatCost(qs, beat, grid) {
+  let best = null;
+  for (const sub of SUBS) {
+    let c = sub.cost; const pts = [];
+    for (const q of qs) {
+      let pt;
+      if (sub.name === '16ths') {                                    // the 16ths on this bar's (swung) grid
+        const r = q - beat * 4; let bp = 0, bd = Infinity;
+        for (const g of [...grid, 4, -4 + grid[3]]) { const d = Math.abs(r - g); if (d < bd) { bd = d; bp = g; } }
+        pt = beat * 4 + bp;
+      } else { const k = Math.round((q - beat * 4) / sub.g); pt = beat * 4 + k * sub.g; }
+      c += Math.min(9, ((q - pt) / SIG) ** 2); pts.push(pt);
+    }
+    if (sub.cost && pts.every(pt => [...grid, 4].some(g => Math.abs(((pt % 4) + 4) % 4 - g) < 1e-6 || Math.abs(((pt % 4) + 4) % 4 + 4 - g) < 1e-6))) c = Infinity;
+    if (!best || c < best.c) best = { c, sub, pts };
+  }
+  return best;
+}
+function grooveFit(ps, sw, sStep = 0.01, oStep = 0.02) {
+  const grid = gridFor(sw), n = ps.length;
+  let best = null;
+  for (let s = 0.88; s <= 1.1401; s += sStep) for (let o = -0.6; o <= 0.6001; o += oStep) {
+    const q = ps.map(p => (p - o) * s);
+    if (Math.max(...q) > 15.75 || Math.min(...q) < -0.5) continue;
+    let c = 40 * Math.log(s) ** 2 * n + 2 * o * o + (sw.type === 'Off' ? 0 : grooveTuning.swingCost + grooveTuning.perStroke * n);
+    const beats = [];
+    for (let b = 0; b < 4; b++) {
+      const idx = q.map((x, i) => i).filter(i => q[i] >= b * 4 - 0.5 && q[i] < b * 4 + 3.5);
+      if (!idx.length) continue;
+      const r = grooveBeatCost(idx.map(i => q[i]), b, grid); c += r.c; beats.push({ b, idx, ...r });
+      if (best && c >= best.c) break;
+    }
+    if (!best || c < best.c) best = { c, s, o, sw, beats };
+  }
+  return best;
+}
+export function grooveRead(ps, fixed = null) {
+  if (ps.length < 2) return null;
+  const straight = grooveFit(ps, { type: 'Off', depth: 0 });
+  if (fixed && fixed.type !== 'Off') return { ...grooveFit(ps, fixed), straightC: straight && straight.c };
+  let best = straight;
+  for (const type of ['1-8', '1-16']) for (let d = 0.2; d <= 1.0001; d += 0.1) {
+    const f = grooveFit(ps, { type, depth: d }, 0.02, 0.04);     // coarse, then refined below
+    if (f && (!best || f.c < best.c)) best = f;
+  }
+  if (best && best.sw.type !== 'Off') {                          // refine the winner: depth +-0.05 in 0.01, fine s / o
+    const t = best.sw.type, d0 = best.sw.depth; let r = null;
+    for (let d = Math.max(0.1, d0 - 0.05); d <= Math.min(1, d0 + 0.05) + 1e-9; d += 0.01) {
+      const f = grooveFit(ps, { type: t, depth: d });
+      if (f && (!r || f.c < r.c)) r = f;
+    }
+    if (r && r.c < straight.c) best = r; else best = straight;
+  }
+  return best && { ...best, straightC: straight && straight.c };
+}
+/** One layer (a tap take / an overdub pass) on its own: its own "1" and tempo can differ from the layers under it
+ * (11 Dec: a hat layer 0.3 step early over on-time kick quarters -- the whole-bar fit, pinned by the kick, couldn't
+ * shift the hats alone). Its positions are normalised by its own best fit (shift and stretch, straight or swung), so
+ * its strokes sit on the grid with the other layers. Returns { ps, sw, o, s } (ps: new positions, folded into the bar). */
+export function layerGroove(ps) {
+  const g = grooveRead(ps);
+  if (!g) return { ps, sw: { type: 'Off', depth: 0 }, o: 0, s: 1 };
+  // always normalised by its own fit, straight or swung: a straight layer's own lean left in against on-time layers
+  // below reads as swing (half its strokes "explained" by a swung grid) -- 16-33% false swing at 60 BPM before this
+  const out = ps.map(p => { const q = (p - g.o) * g.s; return ((q + 0.25) % 16 + 16) % 16 - 0.25; });
+  return { ps: out, sw: g.sw, o: g.o, s: g.s };
+}
+/** Relative mode: the bank's swing from the groove read of each bar -- the bar where swing wins most clearly decides
+ * (a song keeps one swing). {type, depth %}, as detectSwing. */
+export function grooveSwing(hits, bars) {
+  let pick = null;
+  // ~35 ms a dense bar: a long song is read from up to 32 bars spread through it
+  const use = bars.length <= 32 ? bars : Array.from({ length: 32 }, (_, k) => bars[Math.floor(k * bars.length / 32)]);
+  for (const bar of use) {
+    const ps = hits.filter(h => h.lane && h.time >= bar.start - bar.step / 4 && h.time < bar.end - bar.step / 4)
+      .map(h => (h.time - bar.start) / bar.step);
+    const g = grooveRead(ps);
+    if (!g || g.sw.type === 'Off') continue;
+    const adv = g.straightC - g.c;
+    if (!pick || adv > pick.adv) pick = { adv, sw: g.sw };
+  }
+  return pick ? { type: pick.sw.type, depth: Math.round(pick.sw.depth * 100) } : { type: 'Off', depth: 0 };
+}
+
 export function barToPattern(hits, bar, swing, opts = {}) {
   const sw = { type: swing.type, depth: swing.depth / 100 };
   const grid = gridFor(sw);
@@ -440,7 +536,23 @@ export function barToPattern(hits, bar, swing, opts = {}) {
     for (let o = -lim; o <= lim + 1e-9; o += 0.02) { const e = ps.reduce((t, p) => { const r = ((p - o) % g + g) % g; return t + Math.min(r, g - r); }, 0) / ps.length; if (e < best.e) best = { e, o }; }
     return best; };
   const laneHits = inBar.filter(h => h.lane), ps = laneHits.map(h => h.p);
-  let tripBar = false, rel = null;
+  let tripBar = false, rel = null, groove = null;
+  if (opts.relative && sw.type !== 'Off' && laneHits.length >= 2) {           // 2026-12-11 groove read: a swung bar, timed as a whole
+    groove = grooveRead(ps, sw);
+    if (groove) {
+      for (const h of laneHits) h.p = (h.p - groove.o) * groove.s;              // the player's tempo and "1"
+      const taken = new Map();                                                // per drum + grid point: the nearest stroke snaps
+      groove.beats.forEach(bt => bt.idx.forEach((i, k) => {
+        const h = laneHits[i], pt = bt.pts[k], d = Math.abs(h.p - pt);
+        if (d > 0.2) return;                                                  // not explained by the grid: left for the figure rules
+        const key = h.lane + '@' + pt.toFixed(3), prev = taken.get(key);
+        if (!prev || d < prev.d) taken.set(key, { h, pt, d });
+      }));
+      for (const { h, pt } of taken.values()) h.p = Math.max(-0.2, pt);
+      tripBar = groove.beats.some(x => x.sub.trip);
+      notes.push(`Groove read: ${sw.type} ${Math.round(sw.depth * 100)}%, your tempo ${(100 * groove.s).toFixed(0)}% of the click, "1" ${groove.o >= 0 ? '+' : ''}${groove.o.toFixed(2)} step; ` + groove.beats.map(x => `beat ${x.b + 1} ${x.sub.name}`).join(', '));
+    }
+  }
   if (opts.relative && sw.type === 'Off') {                                  // relative-timing read: replaces the grid tests below
     quickTriplets(laneHits);
     const isOrn = h => h.fig || laneHits.some(o => o !== h && o.lane === h.lane && Math.abs(o.p - h.p) < 0.7);   // quick figures, pairs, flams
@@ -448,7 +560,7 @@ export function barToPattern(hits, bar, swing, opts = {}) {
     if (rel) { tripBar = rel.beats.some(x => x.trip);
       notes.push(`Relative read: your tempo ${(100 * rel.s).toFixed(0)}% of the click, "1" ${rel.o >= 0 ? '+' : ''}${rel.o.toFixed(2)} step; ` + rel.beats.map(x => `beat ${x.beat} ${x.sub}`).join(', ')); }
   }
-  if (!rel && ps.length >= 4) {
+  if (!rel && !groove && ps.length >= 4) {
     const ft = fitGrid(ps, 2 / 3, 1 / 3), f32 = fitGrid(ps, 0.5, 0.25);   // leans within half a grid step: no wrap onto the next point
     const offs = ps.filter(p => { const q = p - ft.o, r = ((q % 1) + 1) % 1; return Math.min(r, 1 - r) > 0.25; }).length;
     if (ft.e < 0.09 && ft.e < 0.5 * f32.e && offs >= 3) { tripBar = true; for (const h of laneHits) h.p -= ft.o; }
@@ -460,7 +572,7 @@ export function barToPattern(hits, bar, swing, opts = {}) {
     if (!tripFeel) halves = bar32(inBar.filter(h => h.lane));
   } else if (!tripFeel) {
     if (sw.type === 'Off') halves = bar32(inBar.filter(h => h.lane));
-    else wholeBarSnap(inBar.filter(h => h.lane), grid);                     // under swing: the swung 16th grid, as before
+    else if (!groove) wholeBarSnap(inBar.filter(h => h.lane), grid);        // under swing: the swung 16th grid, as before (groove: already placed)
   }
   for (const h of halves) { const a = lanes[h.lane === 'ride' ? 'closedHat' : h.lane]; if (a) a.splice(a.indexOf(h), 1); }
   for (const [lane, hs] of Object.entries(lanes)) {
